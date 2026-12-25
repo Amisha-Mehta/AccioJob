@@ -1,0 +1,141 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as auth from './auth.js';
+import * as commerce from './commerce.js';
+import { restaurants, dishes, restaurantById, readState, mutate } from './store.js';
+import { handleMcp } from './mcp.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const port = Number(process.env.PORT || 3000);
+const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml' };
+const send = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': process.env.CORS_ORIGIN || '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-session-id', 'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS' }); res.end(data === undefined ? '' : JSON.stringify(data)); };
+async function bodyOf(req) {
+  let raw = '';
+  for await (const chunk of req) { raw += chunk; if (raw.length > 1_000_000) throw new Error('Request body too large'); }
+  return raw ? JSON.parse(raw) : {};
+}
+function userOf(req) { return commerce.userForToken(String(req.headers.authorization || '').replace(/^Bearer\s+/i, '')); }
+function mustUser(req) { const user = userOf(req); if (!user) throw Object.assign(new Error('A valid bearer token is required'), { status: 401 }); return user; }
+function publicUser(u) { return { id: u.id, profile: u.profile }; }
+function getCartRoute(user) { return commerce.viewCart(user); }
+
+function ask(message, trace = []) { return { message, needs_confirmation: false, tool_calls: trace }; }
+function chat(user, text) {
+  const prompt = String(text || '').trim();
+  if (!prompt) return ask('Tell me what you would like to eat, and include any budget or delivery-time limits.');
+  const yes = /^(yes|yeah|yep|confirm|place it|order it|go ahead|looks good)[!. ]*$/i.test(prompt);
+  const history = readState().chat?.[user.id] || {};
+  const trace = [];
+  if (yes && history.confirmation_id) {
+    if (history.high_value && !history.high_value_ack) {
+      mutate((s) => { s.chat[user.id].high_value_ack = true; });
+      return ask(`This order is ₹${history.total}, above ₹2,000. Please reply yes once more to confirm this amount.`, trace);
+    }
+    const order = commerce.placeOrder(user, history.confirmation_id, history.high_value_ack === true);
+    mutate((s) => { delete s.chat[user.id]; });
+    trace.push({ name: 'place_order', result: { id: order.id, status: order.status, total: order.total } });
+    return ask(`Order placed. Your order ID is ${order.id}; it is now ${order.status}.`, trace);
+  }
+  const current = commerce.viewCart(user);
+  if (/\b(make it|change it|set it)\s+to\s+(\d+)|\bmake it two\b/i.test(prompt)) {
+    if (!current.items.length) return ask('What would you like me to make two of?');
+    const qty = Number(prompt.match(/\bto\s+(\d+)/i)?.[1] || 2);
+    const line = current.items[0];
+    const updated = commerce.setCartQuantity(user, line.dish.id, qty);
+    trace.push({ name: 'view_cart', result: updated });
+    return previewForChat(user, trace);
+  }
+  if (/\b(remove|take out|delete)\b/i.test(prompt) && current.items.length) {
+    const line = current.items.find((x) => prompt.toLowerCase().includes(x.dish.name.toLowerCase()));
+    if (!line) return ask('Which cart item should I remove?');
+    const updated = commerce.setCartQuantity(user, line.dish.id, 0);
+    trace.push({ name: 'view_cart', result: updated });
+    return ask(`Removed ${line.dish.name}. Your cart subtotal is ₹${updated.subtotal}.`, trace);
+  }
+  if (current.items.length && /\b(swap|replace|less spicy)\b/i.test(prompt)) {
+    const restaurantId = current.items[0].dish.restaurant_id;
+    const menu = commerce.getMenu(user, restaurantId, { max_spice: 2 });
+    const replacement = menu.items.find((d) => !current.items.some((x) => x.dish.id === d.id));
+    if (!replacement) return ask('I could not find a safe less spicy replacement at this restaurant. Want to browse another restaurant?');
+    commerce.setCartQuantity(user, current.items[0].dish.id, 0);
+    const cart = commerce.addToCart(user, replacement.id, current.items[0].quantity);
+    trace.push({ name: 'get_menu', result: { restaurant_id: restaurantId, safe_items: menu.items.length } }, { name: 'add_to_cart', result: cart });
+    return previewForChat(user, trace);
+  }
+  const orderWords = /\b(order|food|eat|lunch|dinner|breakfast|biryani|dosa|pizza|burger|curry|prawn|chicken|paneer|dessert|chinese|spicy|jain|vegetarian|veg)\b/i.test(prompt);
+  if (!orderWords && !current.items.length) return ask('What kind of food would you like, and do you have a budget or delivery-time limit?');
+  const budgetMatch = prompt.match(/(?:under|below|less than|within)\s*[₹rs. ]*([\d,]+)/i);
+  const explicitBudget = Boolean(budgetMatch);
+  const budget = Number(budgetMatch?.[1]?.replaceAll(',', '') || user.profile.budget || 500);
+  const qtyText = prompt.match(/\bfor\s+(two|2|three|3|four|4|\d+)\b/i)?.[1] || prompt.match(/\b(\d+)\s+(?=(?:paneer|biryani|dosa|prawn|chicken|curry|rice|pizza|burger|dessert|item|meal))/i)?.[1];
+  const qty = Number(String(qtyText || '1').replace(/two/i, '2').replace(/three/i, '3').replace(/four/i, '4'));
+  const spicy = /spicy|hot/i.test(prompt);
+  const etaLimit = Number(prompt.match(/\b(?:arrive|delivery|within|in)\s+(\d+)\s*(?:minutes?|mins?)\b/i)?.[1] || 0);
+  const city = user.profile.city;
+  const words = prompt.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 2 && !['order','something','under','that','arrives','minutes','minute','please','vegetarian','without','allergic','allergy','food','lunch','dinner','light','for','two','the','from','want','get','me','i','am','and'].includes(w));
+  const menus = new Map();
+  const safeMatches = dishes.map((dish) => {
+    if (!menus.has(dish.restaurant_id)) menus.set(dish.restaurant_id, new Set(commerce.getMenu(user, dish.restaurant_id).items.map((x) => x.id)));
+    return { dish, r: restaurantById.get(dish.restaurant_id) };
+  }).filter(({ dish, r }) => menus.get(dish.restaurant_id).has(dish.id) && r.city === city && (!explicitBudget || dish.price * qty <= budget) && (!etaLimit || commerce.deliveryEta(r, user.profile.address, user.profile.city, dish.prep_minutes) <= etaLimit) && (!spicy || dish.spice_level >= 3) && (!/\b(jain)\b/i.test(prompt) || dish.jain_friendly));
+  const ranked = safeMatches.map((entry) => ({ ...entry, score: words.reduce((n, w) => n + (entry.dish.name.toLowerCase().includes(w) || entry.r.cuisine.toLowerCase().includes(w) ? 2 : 0), 0) + entry.dish.rating / 10 })).sort((a, b) => b.score - a.score);
+  let choice = ranked[0];
+  if (!choice) return ask('I could not find a safe match within those limits. Would you like to relax the budget, delivery time, or food preference?', trace);
+  const requestedTarget = ['biryani','dosa','prawn','chicken','paneer','curry','rice','pizza','burger','dessert','chinese'].some((w) => prompt.toLowerCase().includes(w));
+  if (requestedTarget && choice.score < 2) return ask('I could not find a safe match within those limits. Would you like to relax the budget, delivery time, or food preference?', trace);
+  if (!explicitBudget && choice.dish.price * qty > 2000) return ask(`That quantity would total about ₹${choice.dish.price * qty}, above ₹2,000. Would you like to continue with this amount?`, trace);
+  if (!explicitBudget && choice.dish.price * qty > budget) return ask(`That cart is about ₹${choice.dish.price * qty}, above your default budget of ₹${budget}. Would you like to continue?`, trace);
+  if (current.items.length) return ask('I can add this to your current cart, but the cart currently has items from a different request. Should I keep the existing cart or start over?', trace);
+  const found = commerce.searchRestaurants(user, { city, limit: 50, max_eta: etaLimit || undefined });
+  trace.push({ name: 'search_restaurants', result: { matches: found.length } });
+  const added = commerce.addToCart(user, choice.dish.id, qty, explicitBudget ? budget : null);
+  trace.push({ name: 'add_to_cart', result: added });
+  return previewForChat(user, trace);
+}
+function previewForChat(user, trace) {
+  const preview = commerce.previewOrder(user);
+  trace.push({ name: 'preview_order', result: preview });
+  mutate((s) => { s.chat ||= {}; s.chat[user.id] = { confirmation_id: preview.confirmation_id, high_value: preview.total > 2000, total: preview.total, high_value_ack: false }; });
+  const items = preview.items.map((x) => `${x.quantity} × ${x.dish.name}`).join(', ');
+  return { message: `Cart preview: ${items}. Subtotal ₹${preview.subtotal}; estimated delivery ${preview.delivery_eta_minutes} minutes. Reply yes to place the order.`, needs_confirmation: true, cart: preview, tool_calls: trace };
+}
+
+const server = http.createServer(async (req, res) => {
+  if (req.method === 'OPTIONS') return send(res, 204);
+  try {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    if (url.pathname === '/health') return send(res, 200, { ok: true, restaurants: restaurants.length, dishes: dishes.length });
+    if (url.pathname === '/mcp' && req.method === 'POST') return handleMcp(req, res, await bodyOf(req));
+    if (url.pathname === '/mcp' && req.method === 'GET') return send(res, 405, { error: 'Use Streamable HTTP POST for MCP requests' });
+    if (url.pathname.startsWith('/api/')) {
+      const b = ['POST','PUT','PATCH'].includes(req.method) ? await bodyOf(req) : {};
+      if (url.pathname === '/api/eval/token' && req.method === 'POST') return send(res, 201, auth.evalToken(b));
+      if (url.pathname === '/api/auth/signup' && req.method === 'POST') return send(res, 201, auth.signup(b));
+      if (url.pathname === '/api/auth/login' && req.method === 'POST') return send(res, 200, auth.login(b));
+      if (url.pathname === '/api/me' && req.method === 'GET') return send(res, 200, publicUser(mustUser(req)));
+      if (url.pathname === '/api/me' && req.method === 'PATCH') return send(res, 200, { profile: auth.updateProfile(mustUser(req), b) });
+      if (url.pathname === '/api/restaurants' && req.method === 'GET') return send(res, 200, commerce.searchRestaurants(mustUser(req), Object.fromEntries(url.searchParams)));
+      let match = url.pathname.match(/^\/api\/restaurants\/([^/]+)\/menu$/);
+      if (match && req.method === 'GET') return send(res, 200, commerce.getMenu(mustUser(req), match[1], Object.fromEntries(url.searchParams)));
+      if (url.pathname === '/api/cart' && req.method === 'GET') return send(res, 200, getCartRoute(mustUser(req)));
+      if (url.pathname === '/api/cart/items' && req.method === 'POST') return send(res, 200, commerce.addToCart(mustUser(req), b.dish_id, b.quantity ?? 1));
+      if (url.pathname === '/api/orders/preview' && req.method === 'POST') return send(res, 200, commerce.previewOrder(mustUser(req)));
+      if (url.pathname === '/api/orders' && req.method === 'POST') return send(res, 201, commerce.placeOrder(mustUser(req), b.confirmation_id, b.confirm_high_value === true));
+      match = url.pathname.match(/^\/api\/orders\/([^/]+)$/);
+      if (match && req.method === 'GET') return send(res, 200, commerce.trackOrder(mustUser(req), match[1]));
+      if (match && req.method === 'DELETE') return send(res, 200, commerce.cancelOrder(mustUser(req), match[1]));
+      if (url.pathname === '/api/chat' && req.method === 'POST') return send(res, 200, chat(mustUser(req), b.message));
+      return send(res, 404, { error: 'API route not found' });
+    }
+    const requested = url.pathname === '/' ? '/index.html' : url.pathname;
+    const file = path.resolve(root, 'public', `.${requested}`);
+    if (!file.startsWith(path.resolve(root, 'public') + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, { error: 'Not found' });
+    res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream' }); fs.createReadStream(file).pipe(res);
+  } catch (error) {
+    if (!res.headersSent) send(res, error.status || 400, { error: error.message || 'Request failed' });
+    else res.end();
+  }
+});
+server.listen(port, () => console.log(`Twiggy Genie listening on http://localhost:${port}`));
