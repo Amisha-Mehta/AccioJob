@@ -1,0 +1,13 @@
+{
+  "name": "twiggy-genie",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Food ordering commerce API, MCP server, and Genie assistant",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "eval": "node scripts/eval.js"
+  },
+  "engines": { "node": ">=20" }
+}
