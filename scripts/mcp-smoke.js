@@ -52,4 +52,6 @@ try {
   console.log(JSON.stringify({ initialize: 'ok', tools: names.length, toolCall: 'ok', allergenBlocked: 'yes', budgetBlocked: 'yes', userIsolation: 'ok', confirmationAndPlacement: 'ok', tracking: 'ok', invalidToken: 'rejected', sessionHeader: initialized.headers.get('mcp-session-id') ? 'present' : 'missing' }, null, 2));
 } finally {
   child.kill();
+  const stateFile = path.join(root, '.data', `mcp-smoke-${process.pid}.json`);
+  if (fs.existsSync(stateFile)) fs.rmSync(stateFile, { force: true });
 }
