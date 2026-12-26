@@ -94,11 +94,11 @@ The script freezes the simulated clock at 18:00 IST on 26 Dec 2026 so restaurant
 | Task success | 100% |
 | Constraint violations | 0 |
 | Average visible tool calls | 1.3 |
-| Average end-to-end latency | 47.1 ms |
+| Average end-to-end latency | 34.2 ms |
 | Estimated total model cost | $0.00 |
 | Estimated cost per intent | $0.00 |
 
-These are results from the included deterministic evaluation harness, not an independent hidden-test result. The harness evaluates all 40 supplied intents (the assignment minimum is 25), runs without an external model API, freezes the restaurant-hours clock, and reports task success, diet/allergen/budget constraint violations, average visible tool calls, latency, and estimated API cost. The harness and its criteria are in `scripts/eval.js`.
+These are results from the included deterministic evaluation harness, not an independent hidden-test result. The harness evaluates all 40 supplied intents (the assignment minimum is 25), runs without an external model API, freezes the restaurant-hours clock, and reports task success, diet/allergen/budget constraint violations, average visible tool calls, latency, and estimated API cost. The harness and its criteria are in `scripts/eval.js`. `WALKTHROUGH.md` explains the confirmation design, ask-versus-act behavior, a fixed evaluation failure, current results, and bonus feature demos.
 
 ## Deploy
 
