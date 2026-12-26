@@ -3,67 +3,95 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#f8f7f2">
-  <title>Twiggy Genie · Food, figured out</title>
+  <meta name="theme-color" content="#f5f2eb">
+  <title>Twiggy Genie | Find your good</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<main class="shell">
-  <header class="topbar"><a class="brand" href="/"><span class="brand-mark">t</span> twiggy <b>genie</b></a><span id="account" class="account">Your food assistant</span></header>
-  <section class="layout">
-    <section class="conversation card">
-      <div class="intro">
-        <div class="eyebrow">YOUR PERSONAL FOOD ASSISTANT</div>
-        <h1>Good food,<br><em>good to go.</em></h1>
-        <p>Tell me what sounds good. I’ll check your preferences, help you choose a restaurant and menu, then ask before placing anything.</p>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Twiggy Genie home"><span class="brand-mark">t</span><span>twiggy<span class="brand-accent">genie</span></span></a>
+    <div class="topbar-right"><span class="location-label"><span class="pin">&#9679;</span> Delivering in <b id="account">Bengaluru</b></span><button class="profile-trigger" id="profileTrigger" type="button" aria-label="Open your preferences"><span class="profile-avatar">A</span><span>My profile</span></button></div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="live-dot"></span> YOUR NEIGHBOURHOOD, ON A PLATE</div>
+        <h1>Find your<br><em>good.</em></h1>
+        <p>Tell Genie what you feel like. We will find the right restaurant, check your preferences and build your order together.</p>
+        <form id="composer" class="search-bar">
+          <span class="search-symbol" aria-hidden="true">&#9906;</span>
+          <input id="message" autocomplete="off" placeholder="A spicy paneer lunch, under Rs 300..." aria-label="Tell Genie what you want">
+          <button id="voiceInput" type="button" aria-label="Speak your order" title="Speak your order">&#127908;</button>
+          <button class="search-submit" type="submit" aria-label="Ask Genie">Find food <span aria-hidden="true">&#8594;</span></button>
+        </form>
+        <div class="hero-note"><span>Good taste, with your</span><span class="note-pill">diet</span><span class="note-pill">allergens</span><span class="note-pill">budget</span><span>in mind.</span></div>
       </div>
-      <div id="messages" class="messages" aria-live="polite">
-        <div class="bubble genie"><div class="avatar">g</div><div><div class="bubble-label">GENIE</div><div>Hey! What kind of food are you in the mood for? Pick a cuisine below or tell me a dish, budget, or delivery-time limit.</div></div></div>
-      </div>
-      <form id="composer" class="composer"><input id="message" autocomplete="off" placeholder="Try ‘Chinese under ₹300’" aria-label="Message Genie"><button id="voiceInput" type="button" aria-label="Speak your order" title="Speak your order">🎙</button><button aria-label="Send message">↑</button></form>
-      <button id="voiceReplies" class="voice-replies" type="button" aria-pressed="false">🔈 Voice replies off</button>
-      <div id="suggestionHeading" class="suggestion-heading"></div>
-      <div id="suggestions" class="suggestions" aria-label="Dataset based food suggestions for this time of day"></div>
+      <div class="hero-art" aria-hidden="true"><div class="art-sun"></div><div class="art-plate"><div class="art-food art-food-one"></div><div class="art-food art-food-two"></div><div class="art-food art-food-three"></div><div class="art-leaf"></div></div><div class="art-caption">A little craving<br>goes a long way.</div><div class="art-stamp">GOOD<br>TO GO</div></div>
     </section>
-    <aside class="side">
-      <section class="card profile-card">
-        <div class="section-title"><span>YOUR PROFILE</span><span class="status-dot"></span></div>
-        <label>Diet<select id="diet"><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian</option></select></label>
-        <label>City<select id="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></label>
-        <label>Delivery address<input id="address" autocomplete="street-address" placeholder="Street, area or landmark"></label>
-        <label>Default budget<input id="budget" type="number" inputmode="numeric" min="0" step="50" value="500"></label>
-        <label>Allergens<input id="allergens" placeholder="peanut, dairy"></label>
-        <button id="saveProfile" class="save">Save preferences</button>
-      </section>
-      <section class="card cart-card">
-        <div class="section-title"><span>YOUR CART</span><span id="cartCount" class="count">0</span></div>
-        <div id="cartItems" class="cart-empty">Your next good meal goes here.</div>
-        <div class="cart-total"><span>Subtotal</span><b id="subtotal">₹0</b></div>
-        <div id="budgetStatus" class="budget-status" role="status">Your saved budget is ₹500.</div>
-        <div class="budget-meter" aria-hidden="true"><span id="budgetMeter"></span></div>
-        <div class="cart-foot">Genie shows the full total and estimated delivery before you confirm.</div>
-      </section>
-      <section class="card group-card">
-        <div class="section-title">GROUP ORDER</div>
-        <p id="groupStatus">Share a restaurant cart with friends.</p>
-        <button id="groupCreate" class="save" type="button">Start a group from this cart</button>
-        <div id="groupPanel"></div>
-      </section>
-      <div class="privacy">🔒 Your profile and orders stay private to you.</div>
-    </aside>
-  </section>
-  <footer>Made with care, delivered with a little magic. <span>TWIGGY GENIE · 2026</span></footer>
-</main>
-<dialog id="login">
-  <form method="dialog" id="loginForm">
-    <div class="eyebrow">WELCOME TO TWIGGY GENIE</div><h2>Let’s find your next favourite.</h2>
-    <label>Email<input id="email" type="email" placeholder="you@example.com" required></label>
-    <label>Password<input id="password" type="password" placeholder="At least 10 characters" required minlength="10"></label>
-    <label>City<select id="loginCity"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></label>
-    <button class="save" type="submit">Create my account</button><p id="loginError"></p>
-    <small>Already have an account? <button type="button" id="switchLogin">Log in</button></small>
-  </form>
-</dialog>
-<script src="/app.js" defer></script>
+
+    <section class="quick-section" aria-label="Choose a cuisine">
+      <div class="quick-heading"><span>WHAT SOUNDS GOOD?</span><span class="quick-subtitle">Start with a cuisine</span></div>
+      <div id="quickCuisines" class="quick-cuisines"></div>
+    </section>
+
+    <div class="page-grid">
+      <div class="main-column">
+        <section class="discovery-section">
+          <div class="section-heading">
+            <div><div class="eyebrow dark-eyebrow">PICK YOUR PLACE</div><h2 id="discoveryTitle">Good things, nearby</h2><p id="discoverySubtitle">A few favourites picked for your city and preferences.</p></div>
+            <button id="showRestaurants" class="text-button" type="button" hidden>&#8592; All restaurants</button>
+          </div>
+          <div id="discoveryGrid" class="restaurant-grid" aria-live="polite"></div>
+          <section id="menuBoard" class="menu-board" hidden>
+            <div class="menu-heading"><div><span class="eyebrow dark-eyebrow">THE MENU</span><h2 id="menuRestaurantName"></h2><p id="menuRestaurantMeta"></p></div><span id="menuRestaurantRating" class="rating-badge"></span></div>
+            <div id="menuItems" class="dish-grid"></div>
+          </section>
+          <div id="emptyDiscovery" class="empty-discovery" hidden><span class="empty-mark">&#10022;</span><b>Nothing on the menu just yet</b><span>Try another cuisine or ask Genie to search again.</span></div>
+        </section>
+
+        <section class="chat-card" aria-label="Chat with Genie">
+          <div class="chat-head"><div class="genie-avatar">g</div><div><b>Ask Genie</b><span>Here for the little details</span></div><button id="voiceReplies" class="voice-replies" type="button" aria-pressed="false">&#128264; Read replies off</button></div>
+          <div id="messages" class="messages" aria-live="polite"><div class="bubble genie"><div class="bubble-copy">Hey! What kind of food are you in the mood for? Pick a cuisine above or tell me a dish, budget, or delivery time.</div></div></div>
+          <div class="chat-foot"><span>Genie checks the menu and your saved preferences before recommending.</span><span id="suggestionHeading"></span></div>
+          <div id="suggestions" class="suggestions" aria-label="Suggestions for this time of day"></div>
+        </section>
+      </div>
+
+      <aside class="order-column">
+        <section class="cart-card">
+          <div class="cart-heading"><div><div class="eyebrow dark-eyebrow">YOUR ORDER</div><h2>Your bag <span id="cartCount" class="count">0</span></h2></div><span class="bag-icon">&#9825;</span></div>
+          <div id="cartItems" class="cart-empty"><span class="empty-bag">&#9825;</span><b>Your bag is taking a breather.</b><span>Add something lovely from a menu.</span></div>
+          <div class="cart-total"><span>Subtotal</span><b id="subtotal">Rs 0</b></div>
+          <div id="budgetStatus" class="budget-status" role="status">Your saved budget is Rs 500.</div>
+          <div class="budget-meter" aria-hidden="true"><span id="budgetMeter"></span></div>
+          <div class="cart-foot">Delivery time and full total appear in your preview before you place an order.</div>
+        </section>
+
+        <details id="preferences" class="preferences-card">
+          <summary><span class="settings-mark">&#10038;</span><span><b>Your food notes</b><small>Diet, budget and delivery details</small></span><span class="chevron">&#8964;</span></summary>
+          <div class="preference-fields">
+            <label>Diet<select id="diet"><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian</option></select></label>
+            <label>City<select id="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></label>
+            <label>Delivery address<input id="address" autocomplete="street-address" placeholder="Area or landmark"></label>
+            <label>Default budget<input id="budget" type="number" inputmode="numeric" min="0" step="50" value="500"></label>
+            <label>Allergens<input id="allergens" placeholder="peanut, dairy"></label>
+            <button id="saveProfile" class="save" type="button">Save food notes</button>
+          </div>
+        </details>
+
+        <details class="group-card">
+          <summary><span class="group-mark">&#9825;</span><span><b>Make it a group order</b><small>Everyone adds their own picks</small></span><span class="chevron">&#8964;</span></summary>
+          <div class="group-content"><p id="groupStatus">Share a restaurant cart with friends.</p><button id="groupCreate" class="save" type="button">Start a group from this cart</button><div id="groupPanel"></div></div>
+        </details>
+        <div class="privacy-note"><span>&#10003;</span> Your food notes stay private to you.</div>
+      </aside>
+    </div>
+  </main>
+
+  <footer><a class="brand footer-brand" href="/"><span class="brand-mark">t</span><span>twiggy<span class="brand-accent">genie</span></span></a><span>Good food, thoughtfully found.</span><span>MADE FOR YOUR NEXT CRAVING</span></footer>
+
+  <dialog id="login"><form method="dialog" id="loginForm"><div class="eyebrow dark-eyebrow">WELCOME TO TWIGGY GENIE</div><h2>Let us find your next favourite.</h2><label>Email<input id="email" type="email" placeholder="you@example.com" required></label><label>Password<input id="password" type="password" placeholder="At least 10 characters" required minlength="10"></label><label>City<select id="loginCity"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></label><button class="save" type="submit">Create my account</button><p id="loginError"></p><small>Already have an account? <button type="button" id="switchLogin">Log in</button></small></form></dialog>
+  <script src="/app.js" defer></script>
 </body>
 </html>

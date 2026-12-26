@@ -5,6 +5,7 @@ let recognition = null;
 let activeGroupId = null;
 let pendingGroupConfirmation = null;
 let savedBudget = 500;
+let featuredRestaurants = [];
 const $ = (id) => document.getElementById(id);
 const dialog = $('login');
 
@@ -33,18 +34,12 @@ function bubble(text, who = 'genie', trace = [], menu = null, restaurants = null
     body.textContent = text;
     content.querySelectorAll('.restaurant-list, .menu-list, .trace').forEach((extra) => extra.remove());
   } else {
-    const avatar = document.createElement('div');
-    avatar.className = 'avatar';
-    avatar.textContent = 'g';
     content = document.createElement('div');
-    const label = document.createElement('div');
-    label.className = 'bubble-label';
-    label.textContent = 'GENIE';
     body = document.createElement('div');
     body.className = 'bubble-copy';
     body.textContent = text;
-    content.append(label, body);
-    el.append(avatar, content);
+    content.append(body);
+    el.append(content);
   }
 
   if (restaurants?.length) {
@@ -113,6 +108,99 @@ function bubble(text, who = 'genie', trace = [], menu = null, restaurants = null
   if (!existing) $('messages').append(el);
   $('messages').scrollTop = $('messages').scrollHeight;
   return el;
+}
+
+function renderRestaurants(restaurants, title = 'Good things, nearby', subtitle = 'A few favourites picked for your city and preferences.') {
+  const grid = $('discoveryGrid');
+  grid.replaceChildren();
+  $('menuBoard').hidden = true;
+  grid.hidden = false;
+  $('showRestaurants').hidden = true;
+  $('discoveryTitle').textContent = title;
+  $('discoverySubtitle').textContent = subtitle;
+  const list = Array.isArray(restaurants) ? restaurants : [];
+  $('emptyDiscovery').hidden = list.length > 0;
+  if (!list.length) return;
+  list.forEach((restaurant, index) => {
+    const card = document.createElement('article');
+    card.className = 'restaurant-card';
+    const art = document.createElement('div');
+    art.className = `restaurant-art art-${(index % 6) + 1}`;
+    const letter = document.createElement('span');
+    letter.className = 'art-letter';
+    letter.textContent = String(restaurant.name || 'T').trim().charAt(0).toUpperCase();
+    const rating = document.createElement('span');
+    rating.className = 'restaurant-rating';
+    rating.textContent = `★ ${Number(restaurant.rating || 0).toFixed(1)}`;
+    art.append(letter, rating);
+    const info = document.createElement('div');
+    info.className = 'restaurant-info';
+    const name = document.createElement('div');
+    name.className = 'restaurant-name';
+    name.textContent = restaurant.name;
+    const meta = document.createElement('div');
+    meta.className = 'restaurant-meta';
+    meta.textContent = `${restaurant.cuisine || 'Restaurant'}${restaurant.featured_items?.length ? ` · ${restaurant.featured_items.map((item) => item.name).join(', ')}` : ''}`;
+    const bottom = document.createElement('div');
+    bottom.className = 'restaurant-bottom';
+    const eta = document.createElement('span');
+    eta.className = 'restaurant-eta';
+    eta.textContent = `About ${restaurant.estimated_eta_minutes || 35} min`;
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'restaurant-open';
+    open.textContent = 'See menu →';
+    open.addEventListener('click', () => sendMessage(`show menu at ${restaurant.name}`));
+    bottom.append(eta, open);
+    info.append(name, meta, bottom);
+    card.append(art, info);
+    grid.append(card);
+  });
+  $('emptyDiscovery').hidden = true;
+}
+
+function renderMenu(menu) {
+  if (!menu?.restaurant || !Array.isArray(menu.items)) return;
+  $('discoveryGrid').hidden = true;
+  $('emptyDiscovery').hidden = true;
+  $('menuBoard').hidden = false;
+  $('showRestaurants').hidden = false;
+  $('discoveryTitle').textContent = 'Take a look around';
+  $('discoverySubtitle').textContent = 'Choose something that sounds right. Genie will check your cart and preferences.';
+  $('menuRestaurantName').textContent = menu.restaurant.name;
+  $('menuRestaurantMeta').textContent = `${menu.restaurant.cuisine} · ${menu.restaurant.is_open ? 'Open now' : 'Closed'} · about ${menu.estimated_eta_minutes || 35} min delivery`;
+  $('menuRestaurantRating').textContent = `★ ${Number(menu.restaurant.rating || 0).toFixed(1)}`;
+  const host = $('menuItems');
+  host.replaceChildren();
+  if (!menu.items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-discovery';
+    empty.textContent = 'No dishes match your saved preferences at the moment.';
+    host.append(empty);
+  }
+  for (const item of menu.items) {
+    const card = document.createElement('article');
+    card.className = 'dish-card';
+    const details = document.createElement('div');
+    const name = document.createElement('div');
+    name.className = 'dish-name';
+    name.textContent = item.name;
+    const meta = document.createElement('div');
+    meta.className = 'dish-meta';
+    meta.textContent = `${item.veg_type === 'veg' ? 'Veg' : 'Non-veg'} · spice ${item.spice_level}/5 · ${item.estimated_eta_minutes || menu.estimated_eta_minutes || 35} min`;
+    details.append(name, meta);
+    const price = document.createElement('span');
+    price.className = 'dish-price';
+    price.textContent = `₹${item.price}`;
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'dish-add';
+    add.textContent = '+ Add to bag';
+    add.addEventListener('click', () => sendMessage(`add ${item.name}`));
+    card.append(details, price, add);
+    host.append(card);
+  }
+  $('menuBoard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 async function watchOrder(orderId, statusElement) {
@@ -189,8 +277,8 @@ function drawCart(cart) {
 }
 
 async function loadCuisineChoices() {
-  const result = await api('/api/suggestions');
-  $('suggestionHeading').textContent = `${result.label} · ${result.city} · based on the supplied menu`;
+  const [result, restaurantResult] = await Promise.all([api('/api/suggestions'), api('/api/restaurants?limit=50')]);
+  $('suggestionHeading').textContent = `${result.label} · ${result.city} · from your menu dataset`;
   const host = $('suggestions');
   host.replaceChildren();
   for (const restaurant of result.suggestions) {
@@ -203,6 +291,25 @@ async function loadCuisineChoices() {
       host.append(button);
     }
   }
+  const cuisines = [...new Set((restaurantResult || []).map((restaurant) => restaurant.cuisine).filter(Boolean))].sort();
+  const cuisineHost = $('quickCuisines');
+  cuisineHost.replaceChildren();
+  const icons = ['✳', '◒', '✺', '◉', '✿', '◌', '❋', '✣'];
+  cuisines.forEach((cuisine, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'cuisine-chip';
+    const icon = document.createElement('span');
+    icon.className = 'cuisine-icon';
+    icon.textContent = icons[index % icons.length];
+    const label = document.createElement('span');
+    label.textContent = cuisine;
+    button.append(icon, label);
+    button.addEventListener('click', () => sendMessage(cuisine));
+    cuisineHost.append(button);
+  });
+  featuredRestaurants = result.suggestions || [];
+  renderRestaurants(featuredRestaurants, `${result.label}, ${result.city}`, 'Rated local favourites with dishes that fit your saved preferences.');
 }
 
 async function refresh() {
@@ -335,7 +442,7 @@ async function sendMessage(text) {
     bubble('Okay, I will not place the group order. The group cart is still available to edit.');
     return;
   }
-  const submit = $('composer').querySelector('button');
+  const submit = $('composer').querySelector('button[type="submit"]');
   submit.disabled = true;
   const pending = bubble('Genie is checking your preferences and the restaurant dataset…');
   try {
@@ -371,7 +478,12 @@ async function sendMessage(text) {
       }
     }
     if (!result) throw new Error('Chat stream ended without a final result');
-    bubble(result.message, 'genie', result.tool_calls, result.menu, result.restaurants, result.order, pending);
+    bubble(result.message, 'genie', result.tool_calls, null, null, result.order, pending);
+    if (result.menu) renderMenu(result.menu);
+    else if (result.restaurants) {
+      featuredRestaurants = result.restaurants;
+      renderRestaurants(result.restaurants, 'Restaurants for your craving', 'Choose one to open its menu. Ratings and delivery estimates come from the supplied dataset.');
+    }
     if (voiceRepliesEnabled && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       const spoken = new SpeechSynthesisUtterance(result.message);
@@ -386,6 +498,12 @@ async function sendMessage(text) {
 $('composer').addEventListener('submit', (event) => {
   event.preventDefault();
   if ($('message').value.trim()) sendMessage($('message').value.trim());
+});
+
+$('showRestaurants').addEventListener('click', () => renderRestaurants(featuredRestaurants, 'Good things, nearby', 'A few favourites picked for your city and preferences.'));
+$('profileTrigger').addEventListener('click', () => {
+  $('preferences').open = true;
+  $('preferences').scrollIntoView({ behavior: 'smooth', block: 'center' });
 });
 
 $('voiceReplies').addEventListener('click', () => {
