@@ -73,6 +73,17 @@ async function chat(user, text) {
   const startOver = /^(?:start\s+over+e?|start\s+again|start\s+fresh|clear(?:\s+it|\s+the\s+cart)?|discard)(?:[\s,.!]|$)/i.test(prompt);
   const history = readState().chat?.[user.id] || {};
   const trace = [];
+  if (history.awaiting_budget_ack) {
+    if (yes) {
+      mutate((s) => { s.chat[user.id].awaiting_budget_ack = false; s.chat[user.id].budget_ack = true; });
+      return await chat(user, history.pending_request);
+    }
+    if (no) {
+      mutate((s) => { delete s.chat[user.id]; });
+      return ask('Okay, I will keep it within your saved budget. What would you like instead?');
+    }
+    return ask('Would you like to continue above your saved budget? Reply “yes” or “no”.');
+  }
   if (history.awaiting_cart_decision) {
     if (no || startOver) {
       const pendingRequest = history.pending_request;
@@ -123,6 +134,34 @@ async function chat(user, text) {
     }
     if (matches.length > 1) return ask(`I found more than one match. Which one should I remove: ${matches.map((x) => x.dish.name).join(', ')}?`);
     return ask(`I couldn't find “${prompt}” in the cart. Which item should I remove?`);
+  }
+  if (/\b(?:my\s+usual|usual\s+order|same\s+as\s+(?:last\s+time|usual)|my\s+regular)\b/i.test(prompt)) {
+    const requestedRestaurant = restaurants.filter((r) => prompt.toLowerCase().includes(r.name.toLowerCase())).sort((a, b) => b.name.length - a.name.length)[0];
+    const pastOrders = Object.values(readState().orders || {}).filter((order) => order.user_id === user.id && order.status !== 'CANCELLED' && (!requestedRestaurant || order.restaurant_id === requestedRestaurant.id)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    if (!pastOrders.length) {
+      if (requestedRestaurant) return ask(`I couldn't find a previous order from ${requestedRestaurant.name}. Would you like to browse its menu instead?`);
+      return ask('I haven’t found a past order for your account yet. What cuisine or restaurant would you like to try first?');
+    }
+    if (current.items.length) {
+      mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_cart_decision: true, pending_request: prompt, active_restaurant_id: current.items[0].dish.restaurant_id }; });
+      return ask('Your cart already has items. Should I keep it, or start over to load your usual order? Reply “yes” to keep it or “no” to clear it.');
+    }
+    const previous = pastOrders[0];
+    const menu = commerce.getMenu(user, previous.restaurant_id);
+    if (!menu.restaurant.is_open) return ask(`${menu.restaurant.name} is closed right now. Would you like a safe option from another open restaurant?`);
+    const available = new Map(menu.items.map((dish) => [dish.id, dish]));
+    if (previous.items.some((line) => !available.has(line.dish_id))) return ask('One of the items from your last order is unavailable or no longer fits your saved preferences. Would you like to browse the restaurant menu?');
+    const total = previous.items.reduce((sum, line) => sum + available.get(line.dish_id).price * line.quantity, 0);
+    if (total > Number(user.profile.budget || 500) && !history.budget_ack) {
+      mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_budget_ack: true, pending_request: prompt }; });
+      return ask(`Your last order would total ₹${total}, above your saved budget of ₹${Number(user.profile.budget || 500)}. Would you like to continue with it?`);
+    }
+    trace.push({ name: 'get_menu', result: { restaurant_id: previous.restaurant_id, safe_items: menu.items.length } });
+    for (const line of previous.items) {
+      const cart = commerce.addToCart(user, line.dish_id, line.quantity);
+      trace.push({ name: 'add_to_cart', result: cart });
+    }
+    return previewForChat(user, trace);
   }
   if (/\b(menu|show me|browse|what.*available|what dishes)\b/i.test(prompt)) {
     const requestedRestaurant = restaurants.find((r) => prompt.toLowerCase().includes(r.name.toLowerCase()));
@@ -248,7 +287,10 @@ async function chat(user, text) {
   const requestedTarget = ['biryani','dosa','prawn','chicken','paneer','curry','rice','pizza','burger','dessert','chinese','noodle','ramen','pasta','soup','salad'].some((w) => prompt.toLowerCase().includes(w));
   if (requestedTarget && choice.score < 2) return ask('I could not find a safe match within those limits. Would you like to relax the budget, delivery time, or food preference?', trace);
   if (!explicitBudget && choice.dish.price * qty > 2000) return ask(`That quantity would total about ₹${choice.dish.price * qty}, above ₹2,000. Would you like to continue with this amount?`, trace);
-  if (!explicitBudget && choice.dish.price * qty > budget) return ask(`That cart is about ₹${choice.dish.price * qty}, above your default budget of ₹${budget}. Would you like to continue?`, trace);
+  if (!explicitBudget && choice.dish.price * qty > budget && !history.budget_ack) {
+    mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_budget_ack: true, pending_request: prompt }; });
+    return ask(`That cart is about ₹${choice.dish.price * qty}, above your saved budget of ₹${budget}. Would you like to continue?`, trace);
+  }
   if (current.items.length) {
     mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_cart_decision: true, pending_request: prompt, active_restaurant_id: current.items[0].dish.restaurant_id }; });
     return ask('Your cart already has items. Should I keep it, or start over with this new request? Reply “yes” to keep it or “no” to clear it.', trace);
