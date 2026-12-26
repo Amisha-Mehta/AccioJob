@@ -10,7 +10,7 @@ async function api(route, options = {}) {
   return data;
 }
 
-function bubble(text, who = 'genie', trace = [], menu = null, restaurants = null, existing = null) {
+function bubble(text, who = 'genie', trace = [], menu = null, restaurants = null, order = null, existing = null) {
   const el = existing || document.createElement('div');
   if (!existing) el.className = `bubble ${who}`;
   if (who !== 'genie') {
@@ -94,8 +94,46 @@ function bubble(text, who = 'genie', trace = [], menu = null, restaurants = null
     panel.textContent = `Tool activity · ${trace.map((item) => item.name).join(' → ')}`;
     content.append(panel);
   }
+  if (order?.id) {
+    const panel = document.createElement('div');
+    panel.className = 'order-tracking';
+    const label = document.createElement('span');
+    label.textContent = `Order ${order.id}`;
+    const status = document.createElement('b');
+    status.textContent = order.status;
+    panel.append(label, status);
+    content.append(panel);
+    watchOrder(order.id, status);
+  }
   if (!existing) $('messages').append(el);
   $('messages').scrollTop = $('messages').scrollHeight;
+  return el;
+}
+
+async function watchOrder(orderId, statusElement) {
+  try {
+    const response = await fetch(`/api/orders/${encodeURIComponent(orderId)}/stream`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok || !response.body) throw new Error('Tracking unavailable');
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let boundary;
+      while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+        const raw = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const event = raw.match(/^event:\s*(.+)$/m)?.[1];
+        const data = raw.match(/^data:\s*(.+)$/m)?.[1];
+        if (!event || !data) continue;
+        const payload = JSON.parse(data);
+        if (event === 'status') statusElement.textContent = payload.status;
+        if (event === 'error') statusElement.textContent = 'Tracking unavailable';
+      }
+    }
+  } catch { statusElement.textContent = 'Tracking unavailable'; }
 }
 
 function drawCart(cart) {
@@ -224,7 +262,7 @@ async function sendMessage(text) {
       }
     }
     if (!result) throw new Error('Chat stream ended without a final result');
-    bubble(result.message, 'genie', result.tool_calls, result.menu, result.restaurants, pending);
+    bubble(result.message, 'genie', result.tool_calls, result.menu, result.restaurants, result.order, pending);
     drawCart(result.cart || await api('/api/cart'));
   } catch (error) { pending.querySelector('.bubble-copy').textContent = error.message; }
   finally { submit.disabled = false; $('message').focus(); }

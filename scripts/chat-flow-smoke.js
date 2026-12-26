@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = 3219;
 const stateFile = path.join(root, '.data', `chat-smoke-${process.pid}.json`);
-const child = spawn(process.execPath, ['src/server.js'], { cwd: root, env: { ...process.env, PORT: String(port), TWIGGY_NOW_ISO: '2026-12-26T18:00:00+05:30', TWIGGY_STATE_PATH: stateFile, LLM_BASE_URL: '', LLM_API_KEY: '', LLM_MODEL: '' }, stdio: 'ignore' });
+const child = spawn(process.execPath, ['src/server.js'], { cwd: root, env: { ...process.env, PORT: String(port), TWIGGY_ORDER_STEP_MS: '300', TWIGGY_NOW_ISO: '2026-12-26T18:00:00+05:30', TWIGGY_STATE_PATH: stateFile, LLM_BASE_URL: '', LLM_API_KEY: '', LLM_MODEL: '' }, stdio: 'ignore' });
 const base = `http://127.0.0.1:${port}`;
 async function request(route, method, body, token) {
   const response = await fetch(`${base}${route}`, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -72,6 +72,11 @@ try {
   await request('/api/orders', 'POST', { confirmation_id: usualPreview.confirmation_id }, usualUser.token);
   const usual = await request('/api/chat', 'POST', { message: 'my usual' }, usualUser.token);
   if (!usual.needs_confirmation || usual.cart?.items.length !== 1 || usual.cart.items[0].dish.id !== 'D0001' || !usual.tool_calls.some((x) => x.name === 'get_menu')) throw new Error('Preference memory did not safely restore the latest previous order');
+  const usualPlaced = await request('/api/chat', 'POST', { message: 'yes' }, usualUser.token);
+  if (!usualPlaced.order?.id || usualPlaced.order.status !== 'PLACED') throw new Error('Confirmed chat order did not return its tracking handle');
+  const trackingResponse = await fetch(`${base}/api/orders/${usualPlaced.order.id}/stream`, { headers: { authorization: `Bearer ${usualUser.token}` } });
+  const trackingText = await trackingResponse.text();
+  if (!trackingResponse.headers.get('content-type')?.includes('text/event-stream') || !trackingText.includes('event: status') || !['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'].every((status) => trackingText.includes(status))) throw new Error('Order tracking stream did not push the complete lifecycle');
   const thirdUser = await request('/api/eval/token', 'POST', { diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500 });
   await request('/api/cart/items', 'POST', { dish_id: 'D0001', quantity: 1 }, thirdUser.token);
   const thirdCuisine = await request('/api/chat', 'POST', { message: 'Chinese' }, thirdUser.token);
@@ -80,7 +85,7 @@ try {
   if (!/keep the current cart|start over/i.test(switchRestaurant.message)) throw new Error('Adding from a different restaurant did not ask before switching carts');
   const switched = await request('/api/chat', 'POST', { message: 'no' }, thirdUser.token);
   if (!switched.needs_confirmation || switched.cart?.items.length !== 1 || switched.cart.items[0].dish.restaurant_id !== thirdMenu.menu.restaurant.id) throw new Error('Starting over did not add the item from the selected restaurant');
-  console.log(JSON.stringify({ menuQuestion: 'shows restaurant choices', restaurantSelection: 'opens selected dataset menu', streaming: 'streams reply and readable tool activity', preferenceMemory: 'restores the latest safe order and previews it', crossRestaurantAdd: 'asks before switching and resumes after start over', menuSelection: 'adds and previews', quantityEdit: 'updates named/current line and previews', targetedSwap: 'uses the referenced cart item and preserves quantity', currentTurnAllergen: 'blocks allergens mentioned in the message', changedProfileGuard: 'rechecks existing cart before preview', partialNameRemoval: 'removes the requested cart dish', noToOrder: 'declines and preserves cart', typoTolerantStartOver: 'clears old cart and resumes pending request', noodlesThenStartOver: 'places noodles in the new preview' }, null, 2));
+  console.log(JSON.stringify({ menuQuestion: 'shows restaurant choices', restaurantSelection: 'opens selected dataset menu', streaming: 'streams reply and readable tool activity', preferenceMemory: 'restores the latest safe order and previews it', liveOrderTracking: 'pushes authenticated lifecycle events to chat', crossRestaurantAdd: 'asks before switching and resumes after start over', menuSelection: 'adds and previews', quantityEdit: 'updates named/current line and previews', targetedSwap: 'uses the referenced cart item and preserves quantity', currentTurnAllergen: 'blocks allergens mentioned in the message', changedProfileGuard: 'rechecks existing cart before preview', partialNameRemoval: 'removes the requested cart dish', noToOrder: 'declines and preserves cart', typoTolerantStartOver: 'clears old cart and resumes pending request', noodlesThenStartOver: 'places noodles in the new preview' }, null, 2));
 } finally {
   child.kill();
   if (fs.existsSync(stateFile)) fs.rmSync(stateFile, { force: true });

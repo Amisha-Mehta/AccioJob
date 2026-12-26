@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { dishes, dishById, restaurantById, readState, mutate } from './store.js';
 
 const now = () => Date.now();
+export const orderLifecycleStepMs = Math.max(100, Number(process.env.TWIGGY_ORDER_STEP_MS) || 30_000);
 const norm = (s) => String(s || '').toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
 const distanceKm = (a, b) => {
   const rad = (x) => x * Math.PI / 180;
@@ -162,7 +163,7 @@ export function placeOrder(user, confirmationId, confirmHighValue = false) {
     const restaurantId = dishById.get(cart.items[0].dish_id).restaurant_id;
     if (!restaurantIsOpen(restaurantById.get(restaurantId))) throw new Error('Restaurant is closed and cannot accept orders');
     const id = `O-${randomUUID()}`;
-    const order = { id, user_id: user.id, status: 'PLACED', restaurant_id: restaurantId, items: cart.items.map((x) => ({ ...x, dish_name: dishById.get(x.dish_id).name, unit_price: dishById.get(x.dish_id).price })), total: subtotal, created_at: new Date().toISOString(), next_status_at: now() + 30_000 };
+    const order = { id, user_id: user.id, status: 'PLACED', restaurant_id: restaurantId, items: cart.items.map((x) => ({ ...x, dish_name: dishById.get(x.dish_id).name, unit_price: dishById.get(x.dish_id).price })), total: subtotal, created_at: new Date().toISOString(), next_status_at: now() + orderLifecycleStepMs };
     s.orders[id] = order; s.carts[user.id] = { user_id: user.id, items: [] }; delete s.confirmations[confirmationId];
     return { ...order, user_id: undefined, next_status_at: undefined };
   });
@@ -172,7 +173,7 @@ export function trackOrder(user, orderId) {
   return mutate((s) => {
     const order = s.orders[orderId];
     if (!order || order.user_id !== user.id) throw new Error('Order not found');
-    while (!['DELIVERED', 'CANCELLED'].includes(order.status) && now() >= order.next_status_at) { order.status = lifecycle[lifecycle.indexOf(order.status) + 1]; order.next_status_at += 30_000; }
+    while (!['DELIVERED', 'CANCELLED'].includes(order.status) && now() >= order.next_status_at) { order.status = lifecycle[lifecycle.indexOf(order.status) + 1]; order.next_status_at += orderLifecycleStepMs; }
     return { id: order.id, status: order.status, total: order.total, items: order.items, created_at: order.created_at };
   });
 }

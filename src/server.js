@@ -114,7 +114,7 @@ async function chat(user, text) {
     const order = commerce.placeOrder(user, history.confirmation_id, history.high_value_ack === true);
     mutate((s) => { delete s.chat[user.id]; });
     trace.push({ name: 'place_order', result: { id: order.id, status: order.status, total: order.total } });
-    return ask(`Order placed. Your order ID is ${order.id}; it is now ${order.status}.`, trace);
+    return { ...ask(`Order placed. Your order ID is ${order.id}; it is now ${order.status}.`, trace), order: { id: order.id, status: order.status, total: order.total } };
   }
   if (no && history.confirmation_id) {
     commerce.discardConfirmation(user, history.confirmation_id);
@@ -335,6 +335,33 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/orders' && req.method === 'POST') return send(res, 201, commerce.placeOrder(mustUser(req), b.confirmation_id, b.confirm_high_value === true));
       match = url.pathname.match(/^\/api\/orders\/([^/]+)$/);
       if (match && req.method === 'GET') return send(res, 200, commerce.trackOrder(mustUser(req), match[1]));
+      match = url.pathname.match(/^\/api\/orders\/([^/]+)\/stream$/);
+      if (match && req.method === 'GET') {
+        const user = mustUser(req);
+        const orderId = decodeURIComponent(match[1]);
+        let current = commerce.trackOrder(user, orderId);
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'Access-Control-Allow-Origin': process.env.CORS_ORIGIN || '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS' });
+        const emit = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        emit('status', current);
+        if (['DELIVERED', 'CANCELLED'].includes(current.status)) { emit('complete', current); return res.end(); }
+        const timer = setInterval(() => {
+          try {
+            const updated = commerce.trackOrder(user, orderId);
+            if (updated.status !== current.status) {
+              current = updated;
+              emit('status', updated);
+              if (['DELIVERED', 'CANCELLED'].includes(updated.status)) { emit('complete', updated); clearInterval(timer); res.end(); }
+            } else res.write(': order status unchanged\n\n');
+          } catch (error) {
+            emit('error', { message: error.message || 'Order tracking failed' });
+            clearInterval(timer);
+            res.end();
+          }
+        }, Math.max(20, Math.min(1000, commerce.orderLifecycleStepMs / 3)));
+        req.on('close', () => clearInterval(timer));
+        return;
+      }
+      match = url.pathname.match(/^\/api\/orders\/([^/]+)$/);
       if (match && req.method === 'DELETE') return send(res, 200, commerce.cancelOrder(mustUser(req), match[1]));
       if (url.pathname === '/api/chat/stream' && req.method === 'POST') {
         const user = mustUser(req);
@@ -349,7 +376,7 @@ const server = http.createServer(async (req, res) => {
             emit('delta', { text: points.slice(index, index + 48).join('') });
             await new Promise((resolve) => setTimeout(resolve, 8));
           }
-          emit('complete', { needs_confirmation: result.needs_confirmation || false, cart: result.cart || null, menu: result.menu || null, restaurants: result.restaurants || null, tool_calls: result.tool_calls || [] });
+          emit('complete', { needs_confirmation: result.needs_confirmation || false, cart: result.cart || null, menu: result.menu || null, restaurants: result.restaurants || null, order: result.order || null, tool_calls: result.tool_calls || [] });
         } catch (error) {
           emit('error', { message: error.message || 'Request failed' });
         }
