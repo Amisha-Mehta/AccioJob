@@ -4,6 +4,7 @@ let voiceRepliesEnabled = false;
 let recognition = null;
 let activeGroupId = null;
 let pendingGroupConfirmation = null;
+let savedBudget = 500;
 const $ = (id) => document.getElementById(id);
 const dialog = $('login');
 
@@ -143,6 +144,12 @@ async function watchOrder(orderId, statusElement) {
 function drawCart(cart) {
   $('cartCount').textContent = cart.items.length;
   $('subtotal').textContent = `₹${cart.subtotal}`;
+  const left = Math.max(0, savedBudget - cart.subtotal);
+  $('budgetStatus').textContent = cart.subtotal > savedBudget
+    ? `₹${cart.subtotal - savedBudget} over your ₹${savedBudget} budget. Genie will ask before continuing.`
+    : `₹${left} left in your ₹${savedBudget} budget.`;
+  $('budgetMeter').style.width = `${savedBudget > 0 ? Math.min(100, (cart.subtotal / savedBudget) * 100) : (cart.subtotal ? 100 : 0)}%`;
+  $('budgetMeter').classList.toggle('over-budget', cart.subtotal > savedBudget);
   const host = $('cartItems');
   host.replaceChildren();
   if (!cart.items.length) {
@@ -161,7 +168,22 @@ function drawCart(cart) {
     label.append(qty);
     const price = document.createElement('b');
     price.textContent = `₹${item.dish.price * item.quantity}`;
-    line.append(label, price);
+    const controls = document.createElement('div');
+    controls.className = 'cart-controls';
+    const decrease = document.createElement('button');
+    decrease.type = 'button';
+    decrease.textContent = '−';
+    decrease.setAttribute('aria-label', `Remove one ${item.dish.name}`);
+    decrease.addEventListener('click', () => sendMessage(item.quantity === 1 ? `remove ${item.dish.name}` : `set ${item.dish.name} to ${item.quantity - 1}`));
+    const quantity = document.createElement('span');
+    quantity.textContent = item.quantity;
+    const increase = document.createElement('button');
+    increase.type = 'button';
+    increase.textContent = '+';
+    increase.setAttribute('aria-label', `Add one ${item.dish.name}`);
+    increase.addEventListener('click', () => sendMessage(`set ${item.dish.name} to ${item.quantity + 1}`));
+    controls.append(decrease, quantity, increase);
+    line.append(label, price, controls);
     host.append(line);
   }
 }
@@ -187,6 +209,9 @@ async function refresh() {
   const user = await api('/api/me');
   $('diet').value = user.profile.diet;
   $('city').value = user.profile.city;
+  savedBudget = Number(user.profile.budget ?? 500);
+  $('budget').value = savedBudget;
+  $('address').value = user.profile.address?.label || '';
   $('allergens').value = (user.profile.allergens || []).join(', ');
   $('account').textContent = user.profile.city;
   drawCart(await api('/api/cart'));
@@ -280,7 +305,7 @@ $('switchLogin').addEventListener('click', () => {
 
 $('saveProfile').addEventListener('click', async () => {
   try {
-    await api('/api/me', { method: 'PATCH', body: JSON.stringify({ diet: $('diet').value, city: $('city').value, allergens: $('allergens').value.split(',').map((value) => value.trim()).filter(Boolean) }) });
+    await api('/api/me', { method: 'PATCH', body: JSON.stringify({ diet: $('diet').value, city: $('city').value, budget: Number($('budget').value), address: $('address').value.trim() ? { label: $('address').value.trim() } : null, allergens: $('allergens').value.split(',').map((value) => value.trim()).filter(Boolean) }) });
     await refresh();
     bubble('Preferences saved. I’ll use these for every recommendation.');
   } catch (error) { bubble(error.message); }

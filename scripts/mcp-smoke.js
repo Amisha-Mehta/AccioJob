@@ -48,9 +48,19 @@ try {
   if (placed?.isError || placed.structuredContent.status !== 'PLACED') throw new Error('MCP could not place with a valid confirmation');
   const tracked = await tool('track_order', { order_id: placed.structuredContent.id });
   if (tracked?.isError || tracked.structuredContent.status !== 'PLACED') throw new Error('MCP order tracking failed');
+  const budgetToken = (await (await post('/api/eval/token', { diet: 'veg', allergens: [], city: 'Bengaluru', budget: 1 })).json()).token;
+  const budgetAdd = await tool('add_to_cart', { dish_id: 'D0001', quantity: 1 }, budgetToken);
+  if (budgetAdd?.isError) throw new Error('MCP could not prepare the budget-confirmation case');
+  const budgetPreview = await tool('preview_order', {}, budgetToken);
+  const budgetConfirmationId = budgetPreview?.structuredContent?.confirmation_id;
+  if (!budgetConfirmationId || budgetPreview.structuredContent.requires_budget_confirmation !== true) throw new Error('MCP preview did not flag a total above the saved budget');
+  const bypassBudget = await tool('place_order', { confirmation_id: budgetConfirmationId }, budgetToken);
+  if (!bypassBudget?.isError) throw new Error('MCP placed an over-budget order without explicit budget confirmation');
+  const budgetPlaced = await tool('place_order', { confirmation_id: budgetConfirmationId, confirm_budget: true }, budgetToken);
+  if (budgetPlaced?.isError || budgetPlaced.structuredContent.status !== 'PLACED') throw new Error('MCP could not place after explicit saved-budget approval');
   const unauthorized = await post('/mcp', { jsonrpc: '2.0', id: 4, method: 'tools/list', params: {} }, 'invalid-token');
   if (unauthorized.status !== 401) throw new Error('MCP accepted an invalid bearer token');
-  console.log(JSON.stringify({ initialize: 'ok', tools: names.length, toolCall: 'ok', allergenBlocked: 'yes', budgetBlocked: 'yes', userIsolation: 'ok', confirmationAndPlacement: 'ok', tracking: 'ok', invalidToken: 'rejected', sessionHeader: initialized.headers.get('mcp-session-id') ? 'present' : 'missing' }, null, 2));
+  console.log(JSON.stringify({ initialize: 'ok', tools: names.length, toolCall: 'ok', allergenBlocked: 'yes', budgetBlocked: 'requires explicit approval above saved budget', userIsolation: 'ok', confirmationAndPlacement: 'ok', tracking: 'ok', invalidToken: 'rejected', sessionHeader: initialized.headers.get('mcp-session-id') ? 'present' : 'missing' }, null, 2));
 } finally {
   child.kill();
   const stateFile = path.join(root, '.data', `mcp-smoke-${process.pid}.json`);

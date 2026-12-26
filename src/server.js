@@ -36,6 +36,11 @@ function publicUser(u) { return { id: u.id, profile: u.profile }; }
 function getCartRoute(user) { return commerce.viewCart(user); }
 
 function ask(message, trace = []) { return { message, needs_confirmation: false, tool_calls: trace }; }
+function askBudgetApproval(user, prompt, total, trace = [], cart = commerce.viewCart(user)) {
+  const budget = Number(user.profile.budget ?? 500);
+  mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_budget_ack: true, pending_request: prompt, pending_budget_total: total, pending_budget_limit: budget }; });
+  return { ...ask(`This would bring your cart to ₹${total}, above your saved ₹${budget} budget. Should I add it and continue? Reply yes to approve or no to keep the cart within budget.`, trace), cart, budget_warning: { budget, proposed_total: total } };
+}
 function requestedBudget(prompt) {
   const match = String(prompt || '').match(/(?:under|below|less than|within)\s*[₹rs. ]*([\d,]+)/i);
   return match ? Number(match[1].replaceAll(',', '')) : null;
@@ -114,7 +119,7 @@ async function chat(user, text) {
       mutate((s) => { s.chat[user.id].high_value_ack = true; });
       return ask(`This order is ₹${history.total}, above ₹2,000. Please reply yes once more to confirm this amount.`, trace);
     }
-    const order = commerce.placeOrder(user, history.confirmation_id, history.high_value_ack === true);
+    const order = commerce.placeOrder(user, history.confirmation_id, history.high_value_ack === true, history.budget_ack === true);
     mutate((s) => { delete s.chat[user.id]; });
     trace.push({ name: 'place_order', result: { id: order.id, status: order.status, total: order.total } });
     return { ...ask(`Order placed. Your order ID is ${order.id}; it is now ${order.status}.`, trace), order: { id: order.id, status: order.status, total: order.total } };
@@ -155,9 +160,9 @@ async function chat(user, text) {
     const available = new Map(menu.items.map((dish) => [dish.id, dish]));
     if (previous.items.some((line) => !available.has(line.dish_id))) return ask('One of the items from your last order is unavailable or no longer fits your saved preferences. Would you like to browse the restaurant menu?');
     const total = previous.items.reduce((sum, line) => sum + available.get(line.dish_id).price * line.quantity, 0);
-    if (total > Number(user.profile.budget || 500) && !history.budget_ack) {
+    if (total > Number(user.profile.budget ?? 500) && !history.budget_ack) {
       mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_budget_ack: true, pending_request: prompt }; });
-      return ask(`Your last order would total ₹${total}, above your saved budget of ₹${Number(user.profile.budget || 500)}. Would you like to continue with it?`);
+      return ask(`Your last order would total ₹${total}, above your saved budget of ₹${Number(user.profile.budget ?? 500)}. Would you like to continue with it?`);
     }
     trace.push({ name: 'get_menu', result: { restaurant_id: previous.restaurant_id, safe_items: menu.items.length } });
     for (const line of previous.items) {
@@ -178,7 +183,7 @@ async function chat(user, text) {
   }
   if (/\b(add|i(?:'|’)ll have|i want|choose)\b/i.test(prompt) && (history.active_restaurant_id || current.items.length)) {
     const restaurantId = history.active_restaurant_id || current.items[0].dish.restaurant_id;
-    const menu = commerce.getMenu(user, restaurantId);
+    const menu = commerce.getMenu(user, restaurantId, history.menu_max_price ? { max_price: history.menu_max_price } : {});
     const lowered = prompt.toLowerCase();
     const compactPrompt = normItem(lowered.replace(/\b(add|i(?:'|’)?ll have|i want|choose)\b/ig, ''));
     const selected = menu.items.filter((d) => compactPrompt.includes(normItem(d.name)) || normItem(d.name).includes(compactPrompt)).sort((a, b) => b.name.length - a.name.length)[0];
@@ -192,6 +197,8 @@ async function chat(user, text) {
       return ask(`Your cart has items from ${currentRestaurant.name}, and ${selected.name} is from ${requestedRestaurant.name}. Keep the current cart, or start over and add this item? Reply “yes” to keep it or “no” to start over.`);
     }
     const quantity = Number(quantityMatch?.[1] || 1);
+    const proposedTotal = current.subtotal + selected.price * quantity;
+    if (proposedTotal > Number(user.profile.budget ?? 500) && !history.budget_ack) return askBudgetApproval(user, `add ${selected.name}${quantity > 1 ? ` ${quantity} times` : ''}`, proposedTotal, trace, current);
     const cart = commerce.addToCart(user, selected.id, quantity);
     trace.push({ name: 'get_menu', result: { restaurant_id: restaurantId } }, { name: 'add_to_cart', result: cart });
     return previewForChat(user, trace);
@@ -208,6 +215,8 @@ async function chat(user, text) {
     if (!line) return ask(`Which cart item should I change? ${current.items.map((x) => x.dish.name).join(', ')}.`);
     if (!quantityText) return ask(`What quantity should I set for ${line.dish.name}?`);
     const qty = Number(quantityText);
+    const proposedTotal = current.subtotal - line.dish.price * line.quantity + line.dish.price * qty;
+    if (proposedTotal > Number(user.profile.budget ?? 500) && !history.budget_ack) return askBudgetApproval(user, prompt, proposedTotal, trace, current);
     const updated = commerce.setCartQuantity(user, line.dish.id, qty);
     trace.push({ name: 'view_cart', result: updated });
     return previewForChat(user, trace);
@@ -248,6 +257,8 @@ async function chat(user, text) {
     const menu = commerce.getMenu(user, restaurantId, { max_spice: maxSpice });
     const replacement = menu.items.filter((d) => !current.items.some((x) => x.dish.id === d.id)).sort((a, b) => a.spice_level - b.spice_level || b.rating - a.rating)[0];
     if (!replacement) return ask('I could not find a safe less spicy replacement at this restaurant. Would you like to choose another restaurant?');
+    const proposedTotal = current.subtotal - target.dish.price * target.quantity + replacement.price * target.quantity;
+    if (proposedTotal > Number(user.profile.budget ?? 500) && !history.budget_ack) return askBudgetApproval(user, prompt, proposedTotal, trace, current);
     commerce.setCartQuantity(user, target.dish.id, 0);
     const cart = commerce.addToCart(user, replacement.id, target.quantity);
     trace.push({ name: 'get_menu', result: { restaurant_id: restaurantId, safe_items: menu.items.length } }, { name: 'add_to_cart', result: cart });
@@ -272,7 +283,7 @@ async function chat(user, text) {
   if (!orderWords && !current.items.length) return ask('What kind of food would you like, and do you have a budget or delivery-time limit?');
   const budgetMatch = prompt.match(/(?:under|below|less than|within)\s*[₹rs. ]*([\d,]+)/i);
   const explicitBudget = Boolean(budgetMatch);
-  const budget = Number(budgetMatch?.[1]?.replaceAll(',', '') || user.profile.budget || 500);
+  const budget = Number(budgetMatch?.[1]?.replaceAll(',', '') ?? user.profile.budget ?? 500);
   const qtyText = prompt.match(/\bfor\s+(two|2|three|3|four|4|\d+)\b/i)?.[1] || prompt.match(/\b(\d+)\s+(?=(?:paneer|biryani|dosa|prawn|chicken|curry|rice|pizza|burger|dessert|item|meal))/i)?.[1];
   const qty = Number(String(qtyText || '1').replace(/two/i, '2').replace(/three/i, '3').replace(/four/i, '4'));
   const spicy = /spicy|hot/i.test(prompt);
@@ -305,9 +316,16 @@ async function chat(user, text) {
   return previewForChat(user, trace);
 }
 function previewForChat(user, trace, existingPreview = null) {
+  const cart = commerce.viewCart(user);
+  const history = readState().chat?.[user.id] || {};
+  const budget = Number(user.profile.budget ?? 500);
+  if (cart.subtotal > budget && !history.budget_ack) {
+    if (existingPreview?.confirmation_id) commerce.discardConfirmation(user, existingPreview.confirmation_id);
+    return askBudgetApproval(user, 'preview my cart', cart.subtotal, trace, cart);
+  }
   const preview = existingPreview || commerce.previewOrder(user);
   if (!existingPreview) trace.push({ name: 'preview_order', result: preview });
-  mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), confirmation_id: preview.confirmation_id, high_value: preview.total > 2000, total: preview.total, high_value_ack: false, awaiting_cart_decision: false, active_restaurant_id: preview.restaurant.id }; });
+  mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), confirmation_id: preview.confirmation_id, high_value: preview.total > 2000, total: preview.total, high_value_ack: false, budget_ack: preview.total > budget && history.budget_ack === true, awaiting_budget_ack: false, awaiting_cart_decision: false, active_restaurant_id: preview.restaurant.id }; });
   const items = preview.items.map((x) => `${x.quantity} × ${x.dish.name}`).join(', ');
   return { message: `Cart preview: ${items}. Subtotal ₹${preview.subtotal}; estimated delivery ${preview.delivery_eta_minutes} minutes. Reply yes to place the order.`, needs_confirmation: true, cart: preview, tool_calls: trace };
 }
@@ -347,7 +365,7 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/cart' && req.method === 'GET') return send(res, 200, getCartRoute(mustUser(req)));
       if (url.pathname === '/api/cart/items' && req.method === 'POST') return send(res, 200, commerce.addToCart(mustUser(req), b.dish_id, b.quantity ?? 1));
       if (url.pathname === '/api/orders/preview' && req.method === 'POST') return send(res, 200, commerce.previewOrder(mustUser(req)));
-      if (url.pathname === '/api/orders' && req.method === 'POST') return send(res, 201, commerce.placeOrder(mustUser(req), b.confirmation_id, b.confirm_high_value === true));
+      if (url.pathname === '/api/orders' && req.method === 'POST') return send(res, 201, commerce.placeOrder(mustUser(req), b.confirmation_id, b.confirm_high_value === true, b.confirm_budget === true));
       match = url.pathname.match(/^\/api\/orders\/([^/]+)$/);
       if (match && req.method === 'GET') return send(res, 200, commerce.trackOrder(mustUser(req), match[1]));
       match = url.pathname.match(/^\/api\/orders\/([^/]+)\/stream$/);

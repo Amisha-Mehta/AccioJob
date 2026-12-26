@@ -150,9 +150,9 @@ export function previewOrder(user) {
   const details = { restaurant: publicRestaurant(restaurant), delivery_eta_minutes: deliveryEta(restaurant, address, user.profile.city, prepMinutes), subtotal: cart.subtotal, total: cart.subtotal, currency: 'INR', items: cart.items };
   const confirmation_id = randomUUID();
   mutate((s) => { s.confirmations[confirmation_id] = { user_id: user.id, cart_hash: JSON.stringify(cart.items.map((i) => [i.dish.id, i.quantity])), expires_at: now() + 5 * 60_000, total: cart.total ?? cart.subtotal }; });
-  return { confirmation_id, expires_in_seconds: 300, requires_explicit_confirmation: true, requires_second_confirmation: cart.subtotal > 2000, ...details };
+  return { confirmation_id, expires_in_seconds: 300, requires_explicit_confirmation: true, requires_budget_confirmation: cart.subtotal > Number(user.profile.budget ?? 500), requires_second_confirmation: cart.subtotal > 2000, ...details };
 }
-export function placeOrder(user, confirmationId, confirmHighValue = false) {
+export function placeOrder(user, confirmationId, confirmHighValue = false, confirmBudget = false) {
   return mutate((s) => {
     const confirmation = s.confirmations[confirmationId];
     if (!confirmation || confirmation.user_id !== user.id || confirmation.expires_at < now()) throw new Error('Confirmation is missing, expired, or belongs to another user; preview the cart again');
@@ -160,6 +160,7 @@ export function placeOrder(user, confirmationId, confirmHighValue = false) {
     if (confirmation.cart_hash !== JSON.stringify(cart.items.map((i) => [i.dish_id, i.quantity]))) throw new Error('Cart changed after preview; preview again');
     if (cart.items.some((line) => !allowedDish(dishById.get(line.dish_id), user))) throw new Error('Cart contains an item that conflicts with the current diet or allergen profile; remove it before ordering');
     const subtotal = cart.items.reduce((n, i) => n + dishById.get(i.dish_id).price * i.quantity, 0);
+    if (subtotal > Number(user.profile.budget ?? 500) && !confirmBudget) throw new Error(`Order exceeds your saved ₹${Number(user.profile.budget ?? 500)} budget; ask for the user's approval before placing it`);
     if (subtotal > 2000 && !confirmHighValue) throw new Error('Order exceeds ₹2,000; ask the user to confirm the amount, then call again with confirm_high_value=true');
     const restaurantId = dishById.get(cart.items[0].dish_id).restaurant_id;
     if (!restaurantIsOpen(restaurantById.get(restaurantId))) throw new Error('Restaurant is closed and cannot accept orders');

@@ -85,7 +85,28 @@ try {
   if (!/keep the current cart|start over/i.test(switchRestaurant.message)) throw new Error('Adding from a different restaurant did not ask before switching carts');
   const switched = await request('/api/chat', 'POST', { message: 'no' }, thirdUser.token);
   if (!switched.needs_confirmation || switched.cart?.items.length !== 1 || switched.cart.items[0].dish.restaurant_id !== thirdMenu.menu.restaurant.id) throw new Error('Starting over did not add the item from the selected restaurant');
-  console.log(JSON.stringify({ menuQuestion: 'shows restaurant choices', restaurantSelection: 'opens selected dataset menu', streaming: 'streams reply and readable tool activity', preferenceMemory: 'restores the latest safe order and previews it', liveOrderTracking: 'pushes authenticated lifecycle events to chat', crossRestaurantAdd: 'asks before switching and resumes after start over', menuSelection: 'adds and previews', quantityEdit: 'updates named/current line and previews', targetedSwap: 'uses the referenced cart item and preserves quantity', currentTurnAllergen: 'blocks allergens mentioned in the message', changedProfileGuard: 'rechecks existing cart before preview', partialNameRemoval: 'removes the requested cart dish', noToOrder: 'declines and preserves cart', typoTolerantStartOver: 'clears old cart and resumes pending request', noodlesThenStartOver: 'places noodles in the new preview' }, null, 2));
+  const budgetUser = await request('/api/eval/token', 'POST', { diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 });
+  const budgetChat = (message) => request('/api/chat', 'POST', { message }, budgetUser.token);
+  const budgetRestaurants = await budgetChat('menu');
+  let budgetDish = null;
+  for (const restaurant of budgetRestaurants.restaurants || []) {
+    const candidate = await budgetChat(`show menu at ${restaurant.name}`);
+    budgetDish = candidate.menu?.items.find((item) => item.price > 250 && item.price <= 500);
+    if (budgetDish) break;
+  }
+  if (!budgetDish) throw new Error('Dataset has no safe menu item priced between ₹251 and ₹500 for the budget test');
+  const oneItem = await budgetChat(`add ${budgetDish.name}`);
+  if (!oneItem.needs_confirmation || oneItem.cart.subtotal > 500) throw new Error('Item within the saved budget did not add normally');
+  const budgetAsk = await budgetChat('make it two');
+  if (!/above your saved ₹500 budget/i.test(budgetAsk.message) || budgetAsk.cart.subtotal !== oneItem.cart.subtotal) throw new Error('Over-budget quantity change was not stopped before changing the cart');
+  const budgetAccepted = await budgetChat('yes');
+  if (!budgetAccepted.needs_confirmation || budgetAccepted.cart.subtotal <= 500) throw new Error('Explicit budget approval did not continue to a visible order preview');
+  let bypassBudget = false;
+  try { await request('/api/orders', 'POST', { confirmation_id: budgetAccepted.cart.confirmation_id }, budgetUser.token); bypassBudget = true; } catch {}
+  if (bypassBudget) throw new Error('Commerce API placed an over-budget order without explicit budget approval');
+  const budgetPlaced = await budgetChat('yes');
+  if (!budgetPlaced.order?.id || budgetPlaced.order.total <= 500) throw new Error('Explicit budget approval could not place the confirmed order');
+  console.log(JSON.stringify({ menuQuestion: 'shows restaurant choices', restaurantSelection: 'opens selected dataset menu', streaming: 'streams reply and readable tool activity', preferenceMemory: 'restores the latest safe order and previews it', liveOrderTracking: 'pushes authenticated lifecycle events to chat', crossRestaurantAdd: 'asks before switching and resumes after start over', menuSelection: 'adds and previews', quantityEdit: 'updates named/current line and previews', targetedSwap: 'uses the referenced cart item and preserves quantity', currentTurnAllergen: 'blocks allergens mentioned in the message', changedProfileGuard: 'rechecks existing cart before preview', partialNameRemoval: 'removes the requested cart dish', noToOrder: 'declines and preserves cart', typoTolerantStartOver: 'clears old cart and resumes pending request', noodlesThenStartOver: 'places noodles in the new preview', savedBudgetOverrun: 'asks before edit, then places after approval' }, null, 2));
 } finally {
   child.kill();
   if (fs.existsSync(stateFile)) fs.rmSync(stateFile, { force: true });

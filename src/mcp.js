@@ -8,7 +8,7 @@ const schemas = {
   add_to_cart: { type: 'object', properties: { dish_id: { type: 'string' }, quantity: { type: 'integer', minimum: 1, maximum: 20 }, max_total: { type: 'number', minimum: 0 } }, required: ['dish_id'], additionalProperties: false },
   view_cart: { type: 'object', properties: {}, additionalProperties: false },
   preview_order: { type: 'object', properties: {}, additionalProperties: false },
-  place_order: { type: 'object', properties: { confirmation_id: { type: 'string' }, confirm_high_value: { type: 'boolean' } }, required: ['confirmation_id'], additionalProperties: false },
+  place_order: { type: 'object', properties: { confirmation_id: { type: 'string' }, confirm_high_value: { type: 'boolean' }, confirm_budget: { type: 'boolean' } }, required: ['confirmation_id'], additionalProperties: false },
   track_order: { type: 'object', properties: { order_id: { type: 'string' } }, required: ['order_id'], additionalProperties: false },
   cancel_order: { type: 'object', properties: { order_id: { type: 'string' } }, required: ['order_id'], additionalProperties: false }
 };
@@ -21,7 +21,7 @@ const outputSchemas = {
   get_menu: { type: 'object', properties: { restaurant: restaurantSchema, estimated_eta_minutes: { type: ['integer', 'null'] }, items: { type: 'array', items: dishSchema } }, required: ['restaurant', 'estimated_eta_minutes', 'items'], additionalProperties: false },
   add_to_cart: cartSchema,
   view_cart: cartSchema,
-  preview_order: { type: 'object', properties: { confirmation_id: { type: 'string' }, expires_in_seconds: { type: 'integer' }, requires_explicit_confirmation: { type: 'boolean' }, requires_second_confirmation: { type: 'boolean' }, restaurant: restaurantSchema, delivery_eta_minutes: { type: 'integer' }, subtotal: { type: 'number' }, total: { type: 'number' }, currency: { type: 'string', enum: ['INR'] }, items: { type: 'array', items: cartLineSchema } }, required: ['confirmation_id', 'expires_in_seconds', 'requires_explicit_confirmation', 'requires_second_confirmation', 'restaurant', 'delivery_eta_minutes', 'subtotal', 'total', 'currency', 'items'], additionalProperties: false },
+  preview_order: { type: 'object', properties: { confirmation_id: { type: 'string' }, expires_in_seconds: { type: 'integer' }, requires_explicit_confirmation: { type: 'boolean' }, requires_budget_confirmation: { type: 'boolean' }, requires_second_confirmation: { type: 'boolean' }, restaurant: restaurantSchema, delivery_eta_minutes: { type: 'integer' }, subtotal: { type: 'number' }, total: { type: 'number' }, currency: { type: 'string', enum: ['INR'] }, items: { type: 'array', items: cartLineSchema } }, required: ['confirmation_id', 'expires_in_seconds', 'requires_explicit_confirmation', 'requires_budget_confirmation', 'requires_second_confirmation', 'restaurant', 'delivery_eta_minutes', 'subtotal', 'total', 'currency', 'items'], additionalProperties: false },
   place_order: { type: 'object', properties: { id: { type: 'string' }, status: { type: 'string', enum: ['PLACED'] }, restaurant_id: { type: 'string' }, items: { type: 'array', items: { type: 'object', properties: { dish_id: { type: 'string' }, quantity: { type: 'integer' }, dish_name: { type: 'string' }, unit_price: { type: 'number' } }, required: ['dish_id', 'quantity', 'dish_name', 'unit_price'], additionalProperties: false } }, total: { type: 'number' }, created_at: { type: 'string' } }, required: ['id', 'status', 'restaurant_id', 'items', 'total', 'created_at'], additionalProperties: false },
   track_order: { type: 'object', properties: { id: { type: 'string' }, status: { type: 'string', enum: ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'] }, total: { type: 'number' }, items: { type: 'array', items: { type: 'object', properties: { dish_id: { type: 'string' }, quantity: { type: 'integer' }, dish_name: { type: 'string' }, unit_price: { type: 'number' } }, required: ['dish_id', 'quantity', 'dish_name', 'unit_price'], additionalProperties: false } }, created_at: { type: 'string' } }, required: ['id', 'status', 'total', 'items', 'created_at'], additionalProperties: false },
   cancel_order: { type: 'object', properties: { id: { type: 'string' }, status: { type: 'string', enum: ['CANCELLED'] } }, required: ['id', 'status'], additionalProperties: false }
@@ -34,7 +34,7 @@ function callTool(user, name, args) {
     case 'add_to_cart': return commerce.addToCart(user, args.dish_id, args.quantity ?? 1, args.max_total ?? null);
     case 'view_cart': return commerce.viewCart(user);
     case 'preview_order': return commerce.previewOrder(user);
-    case 'place_order': return commerce.placeOrder(user, args.confirmation_id, args.confirm_high_value === true);
+    case 'place_order': return commerce.placeOrder(user, args.confirmation_id, args.confirm_high_value === true, args.confirm_budget === true);
     case 'track_order': return commerce.trackOrder(user, args.order_id);
     case 'cancel_order': return commerce.cancelOrder(user, args.order_id);
     default: throw new Error(`Unknown tool: ${name}`);

@@ -30,6 +30,8 @@
         <div class="section-title"><span>YOUR PROFILE</span><span class="status-dot"></span></div>
         <label>Diet<select id="diet"><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian</option></select></label>
         <label>City<select id="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></label>
+        <label>Delivery address<input id="address" autocomplete="street-address" placeholder="Street, area or landmark"></label>
+        <label>Default budget<input id="budget" type="number" inputmode="numeric" min="0" step="50" value="500"></label>
         <label>Allergens<input id="allergens" placeholder="peanut, dairy"></label>
         <button id="saveProfile" class="save">Save preferences</button>
       </section>
@@ -37,7 +39,9 @@
         <div class="section-title"><span>YOUR CART</span><span id="cartCount" class="count">0</span></div>
         <div id="cartItems" class="cart-empty">Your next good meal goes here.</div>
         <div class="cart-total"><span>Subtotal</span><b id="subtotal">₹0</b></div>
-        <div class="cart-foot">Genie will always show your cart before ordering.</div>
+        <div id="budgetStatus" class="budget-status" role="status">Your saved budget is ₹500.</div>
+        <div class="budget-meter" aria-hidden="true"><span id="budgetMeter"></span></div>
+        <div class="cart-foot">Genie shows the full total and estimated delivery before you confirm.</div>
       </section>
       <section class="card group-card">
         <div class="section-title">GROUP ORDER</div>
