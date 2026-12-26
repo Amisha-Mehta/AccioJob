@@ -80,6 +80,7 @@ export function addToCart(user, dishId, quantity = 1, maxTotal = null) {
   if (maxTotal !== null && viewCart(user).subtotal + dish.price * quantity > maxTotal) throw new Error(`Adding this item would exceed the requested cart limit of ₹${maxTotal}`);
   const restaurant = restaurantById.get(dish.restaurant_id);
   if (!restaurantIsOpen(restaurant)) throw new Error('Restaurant is closed and cannot accept orders');
+  if (viewCart(user).items.some((line) => line.dish.restaurant_id !== dish.restaurant_id)) throw new Error('A cart can contain items from one restaurant. Clear it before adding from another restaurant.');
   return mutate((s) => {
     const cart = s.carts[user.id] || { user_id: user.id, items: [] };
     const found = cart.items.find((x) => x.dish_id === dishId);
@@ -98,6 +99,20 @@ export function setCartQuantity(user, dishId, quantity) {
     else if (line) line.quantity = quantity;
     cart.updated_at = new Date().toISOString(); s.carts[user.id] = cart;
     return viewCart(user);
+  });
+}
+export function clearCart(user) {
+  return mutate((s) => {
+    s.carts[user.id] = { user_id: user.id, items: [], updated_at: new Date().toISOString() };
+    return viewCart(user);
+  });
+}
+export function discardConfirmation(user, confirmationId) {
+  return mutate((s) => {
+    const confirmation = s.confirmations[confirmationId];
+    if (confirmation?.user_id === user.id) delete s.confirmations[confirmationId];
+    if (s.chat?.[user.id]?.confirmation_id === confirmationId) delete s.chat[user.id].confirmation_id;
+    return true;
   });
 }
 export function previewOrder(user) {

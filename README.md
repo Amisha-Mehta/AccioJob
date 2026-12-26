@@ -40,11 +40,17 @@ For a deployed URL, connect an MCP client to `https://YOUR-HOST/mcp` and provide
 npm run mcp:smoke
 ```
 
-The smoke script initializes the MCP endpoint, lists all eight tools, calls restaurant search, and checks invalid-token rejection. Restaurant descriptions are never passed to the agent or treated as instructions.
+The smoke script initializes the MCP endpoint, lists all eight tools, calls restaurant search, and checks invalid-token rejection. Chat flow smoke check:
+
+```sh
+npm run chat:smoke
+```
+
+It verifies menu browsing, selecting a menu item, declining an order, and clearing a cart after answering “no” to a keep-or-start-over question. Restaurant descriptions are never passed to the agent or treated as instructions.
 
 ## Agent and guardrails
 
-Genie currently uses a deterministic local intent parser, so no model key is required and its estimated model cost is zero. It supports basic food and constraint matching, asks when a request is vague, supports cart quantity edits and a less-spicy swap, shows a cart preview, and waits for `yes` before order placement.
+Genie currently uses a deterministic local intent parser, so no model key is required and its estimated model cost is zero. It supports basic food and constraint matching, asks when a request is vague, shows the current restaurant’s safe menu with add buttons, supports cart quantity edits and a less-spicy swap, shows a cart preview, and waits for `yes` before order placement. Short replies such as “yes” and “no” are interpreted against the pending confirmation or cart question.
 
 Diet and allergen rules are enforced inside menu and cart operations, including MCP calls. Jain dishes must be marked Jain-friendly. Requested cart totals can be capped with `max_total`. Restaurant operating hours are checked when adding cart items and again at preview and placement. Restaurant descriptions are not read by the agent. ETA is prep time plus distance-based travel time at 21 km/h; when an address coordinate is unavailable, the city centre is used as the destination estimate.
 
@@ -64,7 +70,7 @@ The script freezes the simulated clock at 18:00 IST on 26 Dec 2026 so restaurant
 | Task success | 100% |
 | Constraint violations | 0 |
 | Average visible tool calls | 1.3 |
-| Average latency | 37.9 ms |
+| Average latency | 72.0 ms |
 | Estimated model cost | $0.00 |
 
 These are results from the included deterministic evaluation harness, not an independent hidden-test result. The harness and its criteria are in `scripts/eval.js`.

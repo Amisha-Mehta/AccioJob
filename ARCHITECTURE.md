@@ -8,7 +8,7 @@
 - `src/mcp.js` exposes the eight MCP tools with JSON Schema input and output definitions over Streamable HTTP.
 - `src/store.js` loads the immutable catalogue and persists user state to an atomic JSON file. `TWIGGY_STATE_PATH` controls the file path; deployment mounts persistent storage.
 - `public/` contains the responsive chat, profile, and cart interface. `/api/chat` runs the deterministic local intent parser and reports the commerce tools it called.
-- `scripts/eval.js` runs the 40 public intents; `scripts/mcp-smoke.js` exercises the MCP initialize/list/call/auth flow.
+- `scripts/eval.js` runs the 40 public intents; `scripts/mcp-smoke.js` exercises the MCP initialize/list/call/auth flow; `scripts/chat-flow-smoke.js` checks conversational follow-ups.
 
 ## Trust and safety boundaries
 
