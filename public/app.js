@@ -10,9 +10,9 @@ async function api(route, options = {}) {
   return data;
 }
 
-function bubble(text, who = 'genie', trace = [], menu = null, restaurants = null) {
-  const el = document.createElement('div');
-  el.className = `bubble ${who}`;
+function bubble(text, who = 'genie', trace = [], menu = null, restaurants = null, existing = null) {
+  const el = existing || document.createElement('div');
+  if (!existing) el.className = `bubble ${who}`;
   if (who !== 'genie') {
     el.textContent = text;
     $('messages').append(el);
@@ -20,16 +20,27 @@ function bubble(text, who = 'genie', trace = [], menu = null, restaurants = null
     return;
   }
 
-  const avatar = document.createElement('div');
-  avatar.className = 'avatar';
-  avatar.textContent = 'g';
-  const content = document.createElement('div');
-  const label = document.createElement('div');
-  label.className = 'bubble-label';
-  label.textContent = 'GENIE';
-  const body = document.createElement('div');
-  body.textContent = text;
-  content.append(label, body);
+  let content;
+  let body;
+  if (existing) {
+    content = el.lastElementChild;
+    body = content.querySelector('.bubble-copy');
+    body.textContent = text;
+    content.querySelectorAll('.restaurant-list, .menu-list, .trace').forEach((extra) => extra.remove());
+  } else {
+    const avatar = document.createElement('div');
+    avatar.className = 'avatar';
+    avatar.textContent = 'g';
+    content = document.createElement('div');
+    const label = document.createElement('div');
+    label.className = 'bubble-label';
+    label.textContent = 'GENIE';
+    body = document.createElement('div');
+    body.className = 'bubble-copy';
+    body.textContent = text;
+    content.append(label, body);
+    el.append(avatar, content);
+  }
 
   if (restaurants?.length) {
     const list = document.createElement('div');
@@ -83,8 +94,7 @@ function bubble(text, who = 'genie', trace = [], menu = null, restaurants = null
     panel.textContent = `Tool activity · ${trace.map((item) => item.name).join(' → ')}`;
     content.append(panel);
   }
-  el.append(avatar, content);
-  $('messages').append(el);
+  if (!existing) $('messages').append(el);
   $('messages').scrollTop = $('messages').scrollHeight;
 }
 
@@ -180,11 +190,43 @@ async function sendMessage(text) {
   $('message').value = '';
   const submit = $('composer').querySelector('button');
   submit.disabled = true;
+  const pending = bubble('Genie is checking your preferences and the restaurant dataset…');
   try {
-    const result = await api('/api/chat', { method: 'POST', body: JSON.stringify({ message: text }) });
-    bubble(result.message, 'genie', result.tool_calls, result.menu, result.restaurants);
+    const response = await fetch('/api/chat/stream', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ message: text }) });
+    if (!response.ok || !response.body) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error || 'Chat stream failed');
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let streamedText = '';
+    let result = null;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let boundary;
+      while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+        const raw = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const event = raw.match(/^event:\s*(.+)$/m)?.[1];
+        const data = raw.match(/^data:\s*(.+)$/m)?.[1];
+        if (!event || !data) continue;
+        const payload = JSON.parse(data);
+        if (event === 'status') pending.querySelector('.bubble-copy').textContent = payload.message;
+        if (event === 'delta') {
+          streamedText += payload.text;
+          pending.querySelector('.bubble-copy').textContent = streamedText;
+        }
+        if (event === 'error') throw new Error(payload.message);
+        if (event === 'complete') result = { ...payload, message: streamedText };
+      }
+    }
+    if (!result) throw new Error('Chat stream ended without a final result');
+    bubble(result.message, 'genie', result.tool_calls, result.menu, result.restaurants, pending);
     drawCart(result.cart || await api('/api/cart'));
-  } catch (error) { bubble(error.message); }
+  } catch (error) { pending.querySelector('.bubble-copy').textContent = error.message; }
   finally { submit.disabled = false; $('message').focus(); }
 }
 

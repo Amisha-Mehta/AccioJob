@@ -294,6 +294,25 @@ const server = http.createServer(async (req, res) => {
       match = url.pathname.match(/^\/api\/orders\/([^/]+)$/);
       if (match && req.method === 'GET') return send(res, 200, commerce.trackOrder(mustUser(req), match[1]));
       if (match && req.method === 'DELETE') return send(res, 200, commerce.cancelOrder(mustUser(req), match[1]));
+      if (url.pathname === '/api/chat/stream' && req.method === 'POST') {
+        const user = mustUser(req);
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'Access-Control-Allow-Origin': process.env.CORS_ORIGIN || '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS' });
+        const emit = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        emit('status', { message: 'Genie is checking your preferences and the restaurant dataset…' });
+        try {
+          const result = await chat(user, b.message);
+          for (const tool of result.tool_calls || []) emit('tool', { name: tool.name, status: tool.error ? 'blocked' : 'complete' });
+          const points = [...String(result.message || '')];
+          for (let index = 0; index < points.length; index += 48) {
+            emit('delta', { text: points.slice(index, index + 48).join('') });
+            await new Promise((resolve) => setTimeout(resolve, 8));
+          }
+          emit('complete', { needs_confirmation: result.needs_confirmation || false, cart: result.cart || null, menu: result.menu || null, restaurants: result.restaurants || null, tool_calls: result.tool_calls || [] });
+        } catch (error) {
+          emit('error', { message: error.message || 'Request failed' });
+        }
+        return res.end();
+      }
       if (url.pathname === '/api/chat' && req.method === 'POST') return send(res, 200, await chat(mustUser(req), b.message));
       return send(res, 404, { error: 'API route not found' });
     }

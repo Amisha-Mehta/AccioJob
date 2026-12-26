@@ -62,6 +62,10 @@ try {
   if (!browseMenu.restaurants?.length) throw new Error('A bare menu request did not show restaurant choices');
   const chosenMenu = await request('/api/chat', 'POST', { message: `show menu at ${cuisine.restaurants[0].name}` }, secondUser.token);
   if (!chosenMenu.menu?.items?.length || chosenMenu.menu.restaurant.id !== cuisine.restaurants[0].id) throw new Error('Choosing a restaurant did not open its menu');
+  const streamUser = await request('/api/eval/token', 'POST', { diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 });
+  const streamResponse = await fetch(`${base}/api/chat/stream`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${streamUser.token}` }, body: JSON.stringify({ message: 'Something spicy and vegetarian under 500' }) });
+  const streamBody = await streamResponse.text();
+  if (!streamResponse.headers.get('content-type')?.includes('text/event-stream') || !streamBody.includes('event: status') || !streamBody.includes('event: delta') || !streamBody.includes('event: complete') || !streamBody.includes('"name":"preview_order"')) throw new Error('SSE chat did not stream the reply and readable tool activity');
   const thirdUser = await request('/api/eval/token', 'POST', { diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500 });
   await request('/api/cart/items', 'POST', { dish_id: 'D0001', quantity: 1 }, thirdUser.token);
   const thirdCuisine = await request('/api/chat', 'POST', { message: 'Chinese' }, thirdUser.token);
@@ -70,7 +74,7 @@ try {
   if (!/keep the current cart|start over/i.test(switchRestaurant.message)) throw new Error('Adding from a different restaurant did not ask before switching carts');
   const switched = await request('/api/chat', 'POST', { message: 'no' }, thirdUser.token);
   if (!switched.needs_confirmation || switched.cart?.items.length !== 1 || switched.cart.items[0].dish.restaurant_id !== thirdMenu.menu.restaurant.id) throw new Error('Starting over did not add the item from the selected restaurant');
-  console.log(JSON.stringify({ menuQuestion: 'shows restaurant choices', restaurantSelection: 'opens selected dataset menu', crossRestaurantAdd: 'asks before switching and resumes after start over', menuSelection: 'adds and previews', quantityEdit: 'updates named/current line and previews', targetedSwap: 'uses the referenced cart item and preserves quantity', currentTurnAllergen: 'blocks allergens mentioned in the message', changedProfileGuard: 'rechecks existing cart before preview', partialNameRemoval: 'removes the requested cart dish', noToOrder: 'declines and preserves cart', typoTolerantStartOver: 'clears old cart and resumes pending request', noodlesThenStartOver: 'places noodles in the new preview' }, null, 2));
+  console.log(JSON.stringify({ menuQuestion: 'shows restaurant choices', restaurantSelection: 'opens selected dataset menu', streaming: 'streams reply and readable tool activity', crossRestaurantAdd: 'asks before switching and resumes after start over', menuSelection: 'adds and previews', quantityEdit: 'updates named/current line and previews', targetedSwap: 'uses the referenced cart item and preserves quantity', currentTurnAllergen: 'blocks allergens mentioned in the message', changedProfileGuard: 'rechecks existing cart before preview', partialNameRemoval: 'removes the requested cart dish', noToOrder: 'declines and preserves cart', typoTolerantStartOver: 'clears old cart and resumes pending request', noodlesThenStartOver: 'places noodles in the new preview' }, null, 2));
 } finally {
   child.kill();
   if (fs.existsSync(stateFile)) fs.rmSync(stateFile, { force: true });
