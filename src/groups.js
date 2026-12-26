@@ -28,19 +28,20 @@ function publicGroup(group, user) {
   const dishesForUser = dishes.filter((dish) => dish.restaurant_id === group.restaurant_id && isDishAllowed(dish, user));
   return { id: group.id, restaurant: { id: restaurant.id, name: restaurant.name, cuisine: restaurant.cuisine, is_open: restaurantIsOpen(restaurant) }, status: group.status, owner: group.owner_user_id === user.id, members, subtotal: memberTotal, menu: dishesForUser };
 }
-function assertGroupSafe(group) {
+function assertGroupSafe(group, state) {
   const restaurant = restaurantById.get(group.restaurant_id);
   if (!restaurantIsOpen(restaurant)) throw new Error('Restaurant is closed and cannot accept orders');
   const lines = [];
   for (const member of Object.values(group.members)) {
+    const currentProfile = state.users[member.user_id]?.profile || member.profile;
     let memberSubtotal = 0;
     for (const line of member.items) {
       const dish = dishById.get(line.dish_id);
-      if (!dish || dish.restaurant_id !== group.restaurant_id || !isDishAllowed(dish, { profile: member.profile })) throw new Error(`${member.display_name}'s group cart conflicts with their diet or allergens`);
+      if (!dish || dish.restaurant_id !== group.restaurant_id || !isDishAllowed(dish, { profile: currentProfile })) throw new Error(`${member.display_name}'s group cart conflicts with their current diet or allergens`);
       memberSubtotal += dish.price * line.quantity;
       lines.push({ ...line, dish_name: dish.name, unit_price: dish.price, added_by: member.display_name });
     }
-    if (memberSubtotal > member.profile.budget) throw new Error(`${member.display_name}'s items exceed their saved ₹${member.profile.budget} budget`);
+    if (memberSubtotal > currentProfile.budget) throw new Error(`${member.display_name}'s items exceed their saved ₹${currentProfile.budget} budget`);
   }
   if (!lines.length) throw new Error('The group cart is empty');
   return { lines, subtotal: lines.reduce((sum, line) => sum + line.unit_price * line.quantity, 0), restaurant };
@@ -82,6 +83,7 @@ export function addGroupItem(user, groupId, dishId, quantity = 1) {
   return mutate((state) => {
     const group = groupOrThrow(state, groupId);
     const member = requireMember(group, user);
+    member.profile = structuredClone(user.profile);
     if (group.status !== 'OPEN') throw new Error('This group order is no longer open');
     const dish = dishById.get(dishId);
     if (!dish || dish.restaurant_id !== group.restaurant_id) throw new Error('Choose a dish from this group restaurant');
@@ -100,7 +102,7 @@ export function previewGroupOrder(user, groupId) {
     const group = groupOrThrow(state, groupId);
     if (group.owner_user_id !== user.id) throw Object.assign(new Error('Only the group host can preview the combined order'), { status: 403 });
     if (group.status !== 'OPEN') throw new Error('This group order is no longer open');
-    const { lines, subtotal, restaurant } = assertGroupSafe(group);
+    const { lines, subtotal, restaurant } = assertGroupSafe(group, state);
     const confirmationId = randomUUID();
     const snapshot = JSON.stringify(Object.values(group.members).map((member) => [member.user_id, member.items.map((item) => [item.dish_id, item.quantity])]).sort((a, b) => a[0].localeCompare(b[0])));
     state.confirmations[confirmationId] = { kind: 'group', group_id: groupId, user_id: user.id, cart_hash: snapshot, total: subtotal, expires_at: Date.now() + 5 * 60_000 };
@@ -115,7 +117,7 @@ export function placeGroupOrder(user, confirmationId, confirmHighValue = false) 
     if (group.owner_user_id !== user.id || group.status !== 'OPEN') throw new Error('Only the host can place an open group order');
     const snapshot = JSON.stringify(Object.values(group.members).map((member) => [member.user_id, member.items.map((item) => [item.dish_id, item.quantity])]).sort((a, b) => a[0].localeCompare(b[0])));
     if (snapshot !== confirmation.cart_hash) throw new Error('Group cart changed after preview; preview again');
-    const { lines, subtotal, restaurant } = assertGroupSafe(group);
+    const { lines, subtotal, restaurant } = assertGroupSafe(group, state);
     if (subtotal > 2000 && !confirmHighValue) throw new Error('Group order exceeds ₹2,000; ask the host to confirm the amount, then call again with confirm_high_value=true');
     const id = `O-${randomUUID()}`;
     const order = { id, user_id: user.id, status: 'PLACED', restaurant_id: restaurant.id, items: lines, total: subtotal, created_at: new Date().toISOString(), next_status_at: Date.now() + orderLifecycleStepMs };

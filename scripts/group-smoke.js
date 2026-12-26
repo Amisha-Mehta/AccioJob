@@ -32,13 +32,17 @@ try {
   const joined = await request(`${groupPath}/join`, 'POST', { invite_token: created.data.invite_token }, friend.token);
   if (!joined.response.ok || joined.data.members.length !== 2) throw new Error('Friend could not join the group with a valid link token');
   const menu = joined.data.menu;
-  const safeDish = menu.find((item) => !item.allergens.includes('peanut'));
+  const safeDish = menu.find((item) => !item.allergens.includes('peanut') && !item.jain_friendly) || menu.find((item) => !item.allergens.includes('peanut'));
   const unsafeDish = dishes.find((item) => item.restaurant_id === seed.restaurant_id && item.allergens.includes('peanut'));
   if (!safeDish || !unsafeDish) throw new Error('Fixture restaurant needs safe and peanut tagged items for this smoke check');
   const unsafeAdd = await request(`${groupPath}/items`, 'POST', { dish_id: unsafeDish.id }, friend.token);
   if (unsafeAdd.response.ok) throw new Error('Group member was allowed to add a dish containing their allergen');
   const added = await request(`${groupPath}/items`, 'POST', { dish_id: safeDish.id }, friend.token);
   if (!added.response.ok || added.data.subtotal <= hostCart.data.subtotal) throw new Error('Safe member item was not added to the shared group subtotal');
+  await request('/api/me', 'PATCH', { diet: 'jain' }, friend.token);
+  const changedProfilePreview = await request(`${groupPath}/preview`, 'POST', {}, host.token);
+  if (safeDish.jain_friendly === false && changedProfilePreview.response.ok) throw new Error('Group preview did not recheck a participant profile changed after joining');
+  await request('/api/me', 'PATCH', { diet: 'veg' }, friend.token);
   const ownerPreview = await request(`${groupPath}/preview`, 'POST', {}, host.token);
   if (!ownerPreview.response.ok || !ownerPreview.data.confirmation_id || ownerPreview.data.items.length !== 2) throw new Error('Host preview did not include both members and a confirmation ID');
   const placeWithoutConfirmation = await request('/api/group-orders', 'POST', {}, host.token);
