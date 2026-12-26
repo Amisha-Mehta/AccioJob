@@ -42,16 +42,22 @@ function askBudgetApproval(user, prompt, total, trace = [], cart = commerce.view
   return { ...ask(`This would bring your cart to ₹${total}, above your saved ₹${budget} budget. Should I add it and continue? Reply yes to approve or no to keep the cart within budget.`, trace), cart, budget_warning: { budget, proposed_total: total } };
 }
 function requestedBudget(prompt) {
+  const amountBeforeEta = String(prompt || '').match(/^\s*(?:₹|rs\.?\s*)?([\d,]+)\s+(?:within|in)\s+\d+\s*(?:minutes?|mins?)\b/i);
+  if (amountBeforeEta) return Number(amountBeforeEta[1].replaceAll(',', ''));
   const match = String(prompt || '').match(/(?:under|below|less than|within)\s*[₹rs. ]*([\d,]+)/i);
   return match ? Number(match[1].replaceAll(',', '')) : null;
 }
-function restaurantChoices(user, cuisine = undefined, maxPrice = null, openNow = true) {
-  const found = commerce.searchRestaurants(user, { city: user.profile.city, ...(cuisine ? { cuisine } : {}), ...(maxPrice ? { max_price: maxPrice } : {}), open_now: openNow, limit: 50 });
+function requestedEta(prompt) {
+  return Number(String(prompt || '').match(/\b(?:within|in|under)\s+(\d+)\s*(?:minutes?|mins?)\b/i)?.[1] || 0) || null;
+}
+function restaurantChoices(user, cuisine = undefined, maxPrice = null, openNow = true, maxEta = null) {
+  const found = commerce.searchRestaurants(user, { city: user.profile.city, ...(cuisine ? { cuisine } : {}), ...(maxPrice ? { max_price: maxPrice } : {}), ...(maxEta ? { max_eta: maxEta } : {}), open_now: openNow, limit: 50 });
   return found.filter((restaurant) => !maxPrice || restaurant.safe_menu_items > 0).slice(0, 8);
 }
 function cuisineFromPrompt(prompt) {
   const lowered = prompt.toLowerCase();
-  const cuisine = [...new Set(restaurants.map((r) => r.cuisine))].find((value) => lowered.includes(value.toLowerCase())) || null;
+  const cuisines = [...new Set(restaurants.map((r) => r.cuisine))].sort((a, b) => b.length - a.length);
+  const cuisine = cuisines.find((value) => lowered.includes(value.toLowerCase())) || (/\bindian\b/i.test(lowered) ? 'Indian' : null);
   if (!cuisine) return null;
   const clearDishRequest = /\b(order|chicken|paneer|prawn|dosa|noodles?|ramen|pasta|pizza|burger|dessert|rice|curry|egg|for\s+(?:two|three|four|\d+)|\d+\s+(?:items?|meals?|dishes?|people))\b/i.test(prompt);
   return clearDishRequest ? null : cuisine;
@@ -236,6 +242,21 @@ async function chat(user, text) {
     const updated = commerce.setCartQuantity(user, line.dish.id, 0);
     trace.push({ name: 'view_cart', result: updated });
     return ask(`Removed ${line.dish.name}. Your cart subtotal is ₹${updated.subtotal}.`, trace);
+  }
+  if (history.pending_cuisine && /(?:\d|budget|₹|\brs\b|minutes?|\bmins?\b)/i.test(prompt)) {
+    const maxPrice = requestedBudget(prompt) || Number(user.profile.budget ?? 500);
+    const maxEta = requestedEta(prompt);
+    const cuisine = history.pending_cuisine;
+    const choices = restaurantChoices(user, cuisine, maxPrice, true, maxEta);
+    if (choices.length) {
+      mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_open_restaurants: false, menu_max_price: maxPrice, pending_cuisine: cuisine, pending_max_eta: maxEta }; });
+      return { ...ask(`Got it — ${cuisine}, up to ₹${maxPrice}${maxEta ? ` and about ${maxEta} minutes delivery` : ''}. Here are the open matches in ${user.profile.city}; your saved budget will still be checked before ordering.`), restaurants: choices };
+    }
+    const closed = restaurantChoices(user, cuisine, maxPrice, false).filter((restaurant) => !restaurant.is_open);
+    const openingTimes = [...new Set(closed.map((restaurant) => restaurant.open_hours?.split('-')[0]).filter(Boolean))];
+    const openingNote = openingTimes.length ? ` The dataset lists opening from ${openingTimes.join(', ')}.` : '';
+    mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_open_restaurants: true, pending_cuisine: cuisine, pending_max_price: maxPrice, pending_max_eta: maxEta }; });
+    return ask(`Samajh gaya — ${cuisine}, up to ₹${maxPrice}${maxEta ? ` and within ${maxEta} minutes` : ''}. There are no matching restaurants open in ${user.profile.city} right now.${openingNote} I’ll keep these limits for the next search.`);
   }
   const requestedCuisine = cuisineFromPrompt(prompt);
   if (requestedCuisine) {
