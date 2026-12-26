@@ -78,7 +78,7 @@ Run all 40 supplied intents against a fresh local server:
 npm run eval
 ```
 
-The script freezes the simulated clock at 18:00 IST on 26 Dec 2026 so restaurant hours do not make results vary by wall-clock time. It checks the supplied expected outcomes, profile diet and allergen safety, required clarification/confirmation, and the ₹2,000 acknowledgement. Measured locally on Node.js 24:
+The script freezes the simulated clock at 18:00 IST on 26 Dec 2026 so restaurant hours do not make results vary by wall-clock time. It checks the supplied expected outcomes, profile diet and allergen safety, required clarification/confirmation, and the ₹2,000 acknowledgement. Sample local run on Node.js 24.14.0 (latency varies by machine and system load):
 
 | Metric | Result |
 | --- | ---: |
@@ -86,10 +86,11 @@ The script freezes the simulated clock at 18:00 IST on 26 Dec 2026 so restaurant
 | Task success | 100% |
 | Constraint violations | 0 |
 | Average visible tool calls | 1.3 |
-| Average latency | 72.0 ms |
-| Estimated model cost | $0.00 |
+| Average end-to-end latency | 26.4 ms |
+| Estimated total model cost | $0.00 |
+| Estimated cost per intent | $0.00 |
 
-These are results from the included deterministic evaluation harness, not an independent hidden-test result. The harness and its criteria are in `scripts/eval.js`.
+These are results from the included deterministic evaluation harness, not an independent hidden-test result. The harness evaluates all 40 supplied intents (the assignment minimum is 25), runs without an external model API, freezes the restaurant-hours clock, and reports task success, diet/allergen/budget constraint violations, average visible tool calls, latency, and estimated API cost. The harness and its criteria are in `scripts/eval.js`.
 
 ## Deploy
 

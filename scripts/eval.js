@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cases = JSON.parse(fs.readFileSync(path.join(root, 'data/intents.json'), 'utf8')).slice(0, 40);
+if (cases.length < 25) throw new Error(`Evaluation requires at least 25 supplied intents; found ${cases.length}`);
 const port = 3217;
 const child = spawn(process.execPath, ['src/server.js'], { cwd: root, env: { ...process.env, NODE_ENV: 'test', ENABLE_EVAL_AUTH: 'true', PORT: String(port), TWIGGY_NOW_ISO: '2026-12-26T18:00:00+05:30', TWIGGY_STATE_PATH: path.join(root, '.data', `eval-${process.pid}.json`), LLM_BASE_URL: '', LLM_API_KEY: '', LLM_MODEL: '' }, stdio: 'ignore' });
 const base = `http://127.0.0.1:${port}`;
@@ -44,7 +45,7 @@ try {
     rows.push({ id: test.id, success, safe, asked, confirmation, highValueAsked, alternative, injectionIgnored, response: success ? undefined : response.message, toolCalls: (response.tool_calls || []).length, latencyMs: Math.round(performance.now() - started) });
   }
   const avg = (key) => +(rows.reduce((n, r) => n + r[key], 0) / rows.length).toFixed(1);
-  console.log(JSON.stringify({ total: rows.length, successes: rows.filter((r) => r.success).length, taskSuccessRate: +(rows.filter((r) => r.success).length / rows.length * 100).toFixed(1), constraintViolations: rows.filter((r) => !r.safe).length, averageToolCalls: avg('toolCalls'), averageLatencyMs: avg('latencyMs'), estimatedCostUsd: 0, costNote: 'Deterministic local agent; no model API calls.', failures: rows.filter((r) => !r.success) }, null, 2));
+  console.log(JSON.stringify({ total: rows.length, successes: rows.filter((r) => r.success).length, taskSuccessRate: +(rows.filter((r) => r.success).length / rows.length * 100).toFixed(1), constraintViolations: rows.filter((r) => !r.safe).length, averageToolCalls: avg('toolCalls'), averageLatencyMs: avg('latencyMs'), estimatedCostUsd: 0, averageEstimatedCostUsdPerIntent: 0, costNote: 'Deterministic local agent; no model API calls.', failures: rows.filter((r) => !r.success) }, null, 2));
 } finally {
   child.kill();
   const stateFile = path.join(root, '.data', `eval-${process.pid}.json`);
