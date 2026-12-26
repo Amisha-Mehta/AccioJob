@@ -19,6 +19,7 @@ const commerce = await import('./commerce.js');
 const { restaurants, dishes, restaurantById, readState, mutate } = await import('./store.js');
 const { handleMcp } = await import('./mcp.js');
 const groups = await import('./groups.js');
+const suggestions = await import('./suggestions.js');
 const { agentConfigured, runAgent } = await import('./agent.js');
 const { normalizeHinglishPrompt } = await import('./hinglish.js');
 const port = Number(process.env.PORT || 3000);
@@ -329,6 +330,7 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/me' && req.method === 'GET') return send(res, 200, publicUser(mustUser(req)));
       if (url.pathname === '/api/me' && req.method === 'PATCH') return send(res, 200, { profile: auth.updateProfile(mustUser(req), b) });
       if (url.pathname === '/api/restaurants' && req.method === 'GET') return send(res, 200, commerce.searchRestaurants(mustUser(req), Object.fromEntries(url.searchParams)));
+      if (url.pathname === '/api/suggestions' && req.method === 'GET') return send(res, 200, suggestions.getTimeSuggestions(mustUser(req)));
       let match;
       if (url.pathname === '/api/groups' && req.method === 'POST') return send(res, 201, groups.createGroup(mustUser(req), b.restaurant_id));
       match = url.pathname.match(/^\/api\/groups\/([^/]+)\/join$/);

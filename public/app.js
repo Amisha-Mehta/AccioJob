@@ -167,16 +167,19 @@ function drawCart(cart) {
 }
 
 async function loadCuisineChoices() {
-  const restaurants = await api('/api/restaurants?limit=50');
-  const cuisines = [...new Set(restaurants.map((restaurant) => restaurant.cuisine))].sort();
+  const result = await api('/api/suggestions');
+  $('suggestionHeading').textContent = `${result.label} · ${result.city} · based on the supplied menu`;
   const host = $('suggestions');
   host.replaceChildren();
-  for (const cuisine of cuisines) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = cuisine;
-    button.addEventListener('click', () => sendMessage(cuisine));
-    host.append(button);
+  for (const restaurant of result.suggestions) {
+    for (const item of restaurant.featured_items) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = `${item.name} · ${restaurant.name}`;
+      button.title = `${restaurant.cuisine} · rated ${Number(restaurant.rating).toFixed(1)} · ₹${item.price}`;
+      button.addEventListener('click', () => sendMessage(`show menu at ${restaurant.name}`));
+      host.append(button);
+    }
   }
 }
 

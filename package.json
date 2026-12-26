@@ -13,7 +13,8 @@
     "chat:smoke": "node scripts/chat-flow-smoke.js",
     "agent:smoke": "node scripts/agent-smoke.js",
     "hinglish:smoke": "node scripts/hinglish-smoke.js",
-    "group:smoke": "node scripts/group-smoke.js"
+    "group:smoke": "node scripts/group-smoke.js",
+    "suggestions:smoke": "node scripts/suggestions-smoke.js"
   },
   "engines": {
     "node": ">=20"
