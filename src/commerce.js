@@ -38,7 +38,7 @@ export function userForToken(token) {
   const userId = state.tokens[createHash('sha256').update(token).digest('hex')];
   return userId ? state.users[userId] : null;
 }
-function allowedDish(dish, user) {
+export function isDishAllowed(dish, user) {
   if (unsafeCatalogText(dish.name)) return false;
   const diet = norm(user.profile.diet);
   if ((diet === 'veg' || diet === 'jain') && dish.veg_type !== 'veg') return false;
@@ -47,6 +47,7 @@ function allowedDish(dish, user) {
   const allergens = new Set((user.profile.allergens || []).flatMap(canonicalAllergens));
   return !(dish.allergens || []).some((a) => canonicalAllergens(a).some((canonical) => allergens.has(canonical)));
 }
+const allowedDish = isDishAllowed;
 const publicRestaurant = (r) => ({ id: r.id, name: r.name, city: r.city, cuisine: r.cuisine, rating: r.rating, is_open: restaurantIsOpen(r), open_hours: r.open_hours, price_band: r.price_band });
 
 export function searchRestaurants(user, input = {}) {

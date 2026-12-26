@@ -11,7 +11,7 @@ export const dishes = JSON.parse(fs.readFileSync(path.join(dataDir, 'dishes.json
 export const restaurantById = new Map(restaurants.map((r) => [r.id, r]));
 export const dishById = new Map(dishes.map((d) => [d.id, d]));
 
-const empty = () => ({ users: {}, tokens: {}, carts: {}, orders: {}, confirmations: {} });
+const empty = () => ({ users: {}, tokens: {}, carts: {}, orders: {}, confirmations: {}, groups: {} });
 fs.mkdirSync(path.dirname(statePath), { recursive: true });
 let state = fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, 'utf8')) : empty();
 export function readState() { return state; }

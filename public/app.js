@@ -2,6 +2,8 @@ let token = localStorage.getItem('twiggy_token');
 let loginMode = 'signup';
 let voiceRepliesEnabled = false;
 let recognition = null;
+let activeGroupId = null;
+let pendingGroupConfirmation = null;
 const $ = (id) => document.getElementById(id);
 const dialog = $('login');
 
@@ -186,6 +188,63 @@ async function refresh() {
   $('account').textContent = user.profile.city;
   drawCart(await api('/api/cart'));
   await loadCuisineChoices();
+  await loadGroupFromInvite();
+}
+
+async function showGroup(group) {
+  activeGroupId = group.id;
+  $('groupCreate').hidden = true;
+  $('groupStatus').textContent = `${group.restaurant.name} · ₹${group.subtotal} shared subtotal · ${group.members.length} participant(s)`;
+  const host = $('groupPanel');
+  host.replaceChildren();
+  const memberList = document.createElement('div');
+  memberList.className = 'group-members';
+  for (const member of group.members) {
+    const row = document.createElement('div');
+    row.textContent = `${member.display_name}: ${member.items.map((line) => `${line.quantity} × ${line.dish.name}`).join(', ') || 'no items'} · ₹${member.subtotal}`;
+    memberList.append(row);
+  }
+  host.append(memberList);
+  const menu = document.createElement('div');
+  menu.className = 'group-menu';
+  for (const item of group.menu.slice(0, 20)) {
+    const row = document.createElement('div');
+    const label = document.createElement('span');
+    label.textContent = `${item.name} · ₹${item.price}`;
+    const add = document.createElement('button');
+    add.type = 'button'; add.textContent = 'Add';
+    add.addEventListener('click', async () => {
+      try { await api(`/api/groups/${encodeURIComponent(group.id)}/items`, { method: 'POST', body: JSON.stringify({ dish_id: item.id }) }); showGroup(await api(`/api/groups/${encodeURIComponent(group.id)}`)); }
+      catch (error) { bubble(error.message); }
+    });
+    row.append(label, add); menu.append(row);
+  }
+  host.append(menu);
+  if (group.owner && group.status === 'OPEN') {
+    const preview = document.createElement('button');
+    preview.className = 'save'; preview.type = 'button'; preview.textContent = 'Preview combined order';
+    preview.addEventListener('click', async () => {
+      try {
+        const result = await api(`/api/groups/${encodeURIComponent(group.id)}/preview`, { method: 'POST', body: '{}' });
+        pendingGroupConfirmation = { id: result.confirmation_id, highValue: result.requires_second_confirmation, amount: result.total, stage: 0 };
+        bubble(`Group cart preview: ${result.items.map((line) => `${line.quantity} × ${line.dish_name} (added by ${line.added_by})`).join(', ')}. Total ₹${result.total}. Reply yes to place this group order.`);
+      } catch (error) { bubble(error.message); }
+    });
+    host.append(preview);
+  }
+}
+
+async function loadGroupFromInvite() {
+  const params = new URLSearchParams(location.search);
+  const groupId = params.get('group');
+  const inviteToken = params.get('invite');
+  if (!groupId || !inviteToken) return;
+  try {
+    const group = await api(`/api/groups/${encodeURIComponent(groupId)}/join`, { method: 'POST', body: JSON.stringify({ invite_token: inviteToken }) });
+    await showGroup(group);
+    history.replaceState(null, '', location.pathname);
+    bubble(`You joined ${group.restaurant.name}'s group order. Add your dishes below; your diet, allergens, and budget are checked separately.`);
+  } catch (error) { $('groupStatus').textContent = error.message; }
 }
 
 async function start() {
@@ -228,6 +287,26 @@ async function sendMessage(text) {
   if (!token) { dialog.showModal(); return; }
   bubble(text, 'user');
   $('message').value = '';
+  if (pendingGroupConfirmation && /^(yes|haan|haanji)$/i.test(text.trim())) {
+    const pending = pendingGroupConfirmation;
+    if (pending.highValue && pending.stage === 0) {
+      pending.stage = 1;
+      bubble(`This group order is ₹${pending.amount}, above ₹2,000. Reply yes once more to confirm this amount.`);
+      return;
+    }
+    pendingGroupConfirmation = null;
+    try {
+      const order = await api('/api/group-orders', { method: 'POST', body: JSON.stringify({ confirmation_id: pending.id, confirm_high_value: pending.highValue }) });
+      bubble(`Group order placed. Order ID ${order.id}; status ${order.status}.`, 'genie', [], null, null, order);
+      if (activeGroupId) showGroup(await api(`/api/groups/${encodeURIComponent(activeGroupId)}`));
+    } catch (error) { bubble(error.message); }
+    return;
+  }
+  if (pendingGroupConfirmation && /^(no|nahi|nahin)$/i.test(text.trim())) {
+    pendingGroupConfirmation = null;
+    bubble('Okay, I will not place the group order. The group cart is still available to edit.');
+    return;
+  }
   const submit = $('composer').querySelector('button');
   submit.disabled = true;
   const pending = bubble('Genie is checking your preferences and the restaurant dataset…');
@@ -312,5 +391,18 @@ $('voiceInput').addEventListener('click', () => {
     $('voiceInput').title = 'Speak your order';
   };
   recognition.start();
+});
+
+$('groupCreate').addEventListener('click', async () => {
+  try {
+    const cart = await api('/api/cart');
+    if (!cart.items.length) throw new Error('Add an item to your cart first, then start the group from that restaurant.');
+    const created = await api('/api/groups', { method: 'POST', body: JSON.stringify({ restaurant_id: cart.items[0].dish.restaurant_id }) });
+    const inviteUrl = new URL(location.href);
+    inviteUrl.search = new URLSearchParams({ group: created.group_id, invite: created.invite_token }).toString();
+    try { await navigator.clipboard.writeText(inviteUrl.toString()); } catch {}
+    $('groupStatus').textContent = `Invite link for ${created.restaurant.name}: ${inviteUrl.toString()} · Friends sign in, open it, then add their own dishes.`;
+    showGroup(await api(`/api/groups/${encodeURIComponent(created.group_id)}`));
+  } catch (error) { bubble(error.message); }
 });
 start();

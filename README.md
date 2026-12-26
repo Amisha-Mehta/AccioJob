@@ -113,3 +113,9 @@ Implementation is committed in small checkpoints. Sync remote changes with `git 
 The chat accepts common Hinglish order phrases and confirmation replies (for example, “mujhe menu dikhao”, “peanut ke bina”, “do bana do”, “haanji”, and “nahi”). Normalization happens before the same deterministic conversation and commerce guardrails run; it does not bypass diet, allergen, budget, or confirmation checks.
 
 The web chat has optional speech input and read-aloud replies using the browser Web Speech APIs. Voice input uses the browser's `en-IN` recognition locale and fills the message box before sending the transcript through the normal chat flow. Users must press Send (or the voice button submits the recognized transcript) and still confirm an order in chat. Voice replies are off by default and can be enabled with the “Voice replies” control. Availability and recognition quality depend on the browser; Chrome-based browsers generally provide the best Web Speech support. No audio is stored by Twiggy Genie.
+
+## Bonus: group orders
+
+Start a group from a cart that belongs to one restaurant and share its invitation URL. Friends sign in to their own Twiggy Genie accounts, then join from that URL. Each participant adds to their own group section; their account cart is not shared. The API checks every participant's diet, allergens, and saved budget, and checks that the selected restaurant is still open. Only the group host can create the combined preview and place the order. Placement requires the preview's short-lived, single-use confirmation ID and a second yes above ₹2,000. Group routes are covered by `npm run group:smoke`.
+
+The invitation URL is a bearer invitation: anyone who has it can request to join while the group is open, and must still authenticate as a Twiggy Genie user. Treat it like a private link. Group member identity and saved preferences are read from that member's authenticated account, not accepted from the request body.
