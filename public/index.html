@@ -42,6 +42,12 @@
             <div><div class="eyebrow dark-eyebrow">PICK YOUR PLACE</div><h2 id="discoveryTitle">Good things, nearby</h2><p id="discoverySubtitle">A few favourites picked for your city and preferences.</p></div>
             <button id="showRestaurants" class="text-button" type="button" hidden>&#8592; All restaurants</button>
           </div>
+          <div id="restaurantFilters" class="restaurant-filters" aria-label="Filter restaurants">
+            <button type="button" class="filter-button active" data-filter="all">All open</button>
+            <button type="button" class="filter-button" data-filter="rated">Top rated</button>
+            <button type="button" class="filter-button" data-filter="fast">Under 30 min</button>
+            <button type="button" class="filter-button" data-filter="budget">Dishes under budget</button>
+          </div>
           <div id="discoveryGrid" class="restaurant-grid" aria-live="polite"></div>
           <section id="menuBoard" class="menu-board" hidden>
             <div class="menu-heading"><div><span class="eyebrow dark-eyebrow">THE MENU</span><h2 id="menuRestaurantName"></h2><p id="menuRestaurantMeta"></p></div><span id="menuRestaurantRating" class="rating-badge"></span></div>
@@ -68,20 +74,6 @@
           <div class="cart-foot">Delivery time and full total appear in your preview before you place an order.</div>
         </section>
 
-        <details id="preferences" class="preferences-card">
-          <summary><span class="settings-mark">&#10038;</span><span><b>Your food notes</b><small>Diet, budget and delivery details</small></span><span class="chevron">&#8964;</span></summary>
-          <div class="preference-fields">
-            <label>Full name<input id="profileName" autocomplete="name" placeholder="Name for your delivery" required minlength="2" maxlength="80"></label>
-            <label>Phone number<input id="profilePhone" type="tel" autocomplete="tel" placeholder="+91 98765 43210" required pattern="[+0-9 ()-]{8,24}"></label>
-            <label>Diet<select id="diet"><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian</option></select></label>
-            <label>City<select id="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></label>
-            <label>Delivery address<input id="address" autocomplete="street-address" placeholder="House, street, area or landmark" required minlength="8" maxlength="240"></label>
-            <label>Default budget<input id="budget" type="number" inputmode="numeric" min="0" step="50" value="500"></label>
-            <label>Allergens<input id="allergens" placeholder="peanut, dairy"></label>
-            <button id="saveProfile" class="save" type="button">Save food notes</button>
-          </div>
-        </details>
-
         <details class="group-card">
           <summary><span class="group-mark">&#9825;</span><span><b>Make it a group order</b><small>Everyone adds their own picks</small></span><span class="chevron">&#8964;</span></summary>
           <div class="group-content"><p id="groupStatus">Share a restaurant cart with friends.</p><button id="groupCreate" class="save" type="button">Start a group from this cart</button><div id="groupPanel"></div></div>
@@ -92,6 +84,20 @@
   </main>
 
   <footer><a class="brand footer-brand" href="/"><span class="brand-mark">t</span><span>twiggy<span class="brand-accent">genie</span></span></a><span>Good food, thoughtfully found.</span><span>MADE FOR YOUR NEXT CRAVING</span></footer>
+
+  <dialog id="profileDialog" class="profile-dialog">
+    <div class="profile-dialog-head"><div><div class="eyebrow dark-eyebrow">YOUR ACCOUNT</div><h2>Your food notes</h2><p>These details help Genie find and deliver the right order.</p></div><button id="closeProfile" class="close-dialog" type="button" aria-label="Close profile">&#215;</button></div>
+    <div class="preference-fields">
+      <label>Full name<input id="profileName" autocomplete="name" placeholder="Name for your delivery" required minlength="2" maxlength="80"></label>
+      <label>Phone number<input id="profilePhone" type="tel" autocomplete="tel" placeholder="+91 98765 43210" required pattern="[+0-9 ()-]{8,24}"></label>
+      <label>Diet<select id="diet"><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian</option></select></label>
+      <label>City<select id="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></label>
+      <label>Delivery address<input id="address" autocomplete="street-address" placeholder="House, street, area or landmark" required minlength="8" maxlength="240"></label>
+      <label>Default budget<input id="budget" type="number" inputmode="numeric" min="0" step="50" value="500"></label>
+      <label>Allergens<input id="allergens" placeholder="peanut, dairy"></label>
+      <button id="saveProfile" class="save" type="button">Save food notes</button>
+    </div>
+  </dialog>
 
   <script src="/app.js" defer></script>
 </body>

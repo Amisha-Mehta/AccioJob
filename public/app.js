@@ -275,7 +275,7 @@ function drawCart(cart) {
 }
 
 async function loadCuisineChoices() {
-  const [result, restaurantResult] = await Promise.all([api('/api/suggestions'), api('/api/restaurants?limit=50')]);
+  const [result, restaurantResult] = await Promise.all([api('/api/suggestions'), api('/api/restaurants?limit=50&open_now=true')]);
   $('suggestionHeading').textContent = `${result.label} · ${result.city} · from your menu dataset`;
   const host = $('suggestions');
   host.replaceChildren();
@@ -306,8 +306,21 @@ async function loadCuisineChoices() {
     button.addEventListener('click', () => sendMessage(cuisine));
     cuisineHost.append(button);
   });
-  featuredRestaurants = result.suggestions || [];
-  renderRestaurants(featuredRestaurants, `${result.label}, ${result.city}`, 'Rated local favourites with dishes that fit your saved preferences.');
+  featuredRestaurants = restaurantResult || [];
+  renderRestaurants(featuredRestaurants, `Good things in ${result.city}`, 'Open now · Rated restaurants and delivery estimates from your menu dataset.');
+}
+
+async function filterRestaurants(filter = 'all') {
+  const budget = Math.max(0, Number($('budget').value) || savedBudget);
+  const params = new URLSearchParams({ limit: '50', open_now: 'true' });
+  if (filter === 'rated') params.set('min_rating', '4.2');
+  if (filter === 'fast') params.set('max_eta', '30');
+  if (filter === 'budget') params.set('max_price', String(budget));
+  document.querySelectorAll('.filter-button').forEach((button) => button.classList.toggle('active', button.dataset.filter === filter));
+  const restaurants = await api(`/api/restaurants?${params}`);
+  featuredRestaurants = restaurants;
+  const labels = { all: 'Open restaurants nearby', rated: 'Top rated nearby', fast: 'Arriving in about 30 minutes', budget: `Dishes under ₹${budget}` };
+  renderRestaurants(restaurants, labels[filter] || labels.all, 'Choose a restaurant to see its menu. Ratings and delivery estimates come from the supplied dataset.');
 }
 
 async function refresh() {
@@ -326,8 +339,7 @@ async function refresh() {
   drawCart(await api('/api/cart'));
   await loadCuisineChoices();
   if (!user.profile.name || !user.profile.phone || !user.profile.address?.label) {
-    $('preferences').open = true;
-    bubble('Add your name, phone number and delivery address to your food notes before placing an order. You can browse while you fill them in.');
+    bubble('You can browse restaurants now. Add your name, phone number and delivery address from My profile before placing an order.');
   }
   await loadGroupFromInvite();
 }
@@ -399,6 +411,7 @@ $('saveProfile').addEventListener('click', async () => {
   try {
     await api('/api/me', { method: 'PATCH', body: JSON.stringify({ name: $('profileName').value.trim(), phone: $('profilePhone').value.trim(), diet: $('diet').value, city: $('city').value, budget: Number($('budget').value), address: $('address').value.trim() ? { label: $('address').value.trim() } : null, allergens: $('allergens').value.split(',').map((value) => value.trim()).filter(Boolean) }) });
     await refresh();
+    profileDialog.close();
     bubble('Preferences saved. I’ll use these for every recommendation.');
   } catch (error) { bubble(error.message); }
 });
@@ -485,11 +498,11 @@ $('composer').addEventListener('submit', (event) => {
   if ($('message').value.trim()) sendMessage($('message').value.trim());
 });
 
-$('showRestaurants').addEventListener('click', () => renderRestaurants(featuredRestaurants, 'Good things, nearby', 'A few favourites picked for your city and preferences.'));
-$('profileTrigger').addEventListener('click', () => {
-  $('preferences').open = true;
-  $('preferences').scrollIntoView({ behavior: 'smooth', block: 'center' });
-});
+$('showRestaurants').addEventListener('click', () => renderRestaurants(featuredRestaurants, 'Good things nearby', 'Open restaurants and delivery estimates from your menu dataset.'));
+document.querySelectorAll('.filter-button').forEach((button) => button.addEventListener('click', () => filterRestaurants(button.dataset.filter).catch((error) => bubble(error.message))));
+$('profileTrigger').addEventListener('click', () => $('profileDialog').showModal());
+$('closeProfile').addEventListener('click', () => $('profileDialog').close());
+$('profileDialog').addEventListener('click', (event) => { if (event.target === $('profileDialog')) $('profileDialog').close(); });
 
 $('voiceReplies').addEventListener('click', () => {
   voiceRepliesEnabled = !voiceRepliesEnabled;
