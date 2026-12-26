@@ -4,9 +4,14 @@ import { mutate, readState } from './store.js';
 const diets = new Set(['veg', 'jain', 'eggetarian', 'nonveg']);
 export function validateProfile(profile) {
   if (!profile || !diets.has(profile.diet)) throw new Error('diet must be veg, jain, eggetarian, or nonveg');
-  if (!Array.isArray(profile.allergens || [])) throw new Error('allergens must be an array');
+  if (!Array.isArray(profile.allergens || []) || (profile.allergens || []).some((allergen) => typeof allergen !== 'string' || !allergen.trim())) throw new Error('allergens must be an array of non-empty strings');
   if (typeof profile.city !== 'string' || !profile.city.trim()) throw new Error('city is required');
-  return { diet: profile.diet, allergens: profile.allergens || [], city: profile.city, budget: Number(profile.budget || 500), address: profile.address || null };
+  const budget = profile.budget === undefined || profile.budget === null || profile.budget === '' ? 500 : Number(profile.budget);
+  if (!Number.isFinite(budget) || budget < 0) throw new Error('budget must be a non-negative number');
+  const address = profile.address || null;
+  if (address !== null && (typeof address !== 'object' || Array.isArray(address))) throw new Error('address must be an object or null');
+  if (address && ((address.lat !== undefined && (!Number.isFinite(address.lat) || address.lat < -90 || address.lat > 90)) || (address.lng !== undefined && (!Number.isFinite(address.lng) || address.lng < -180 || address.lng > 180)))) throw new Error('address coordinates must be valid latitude and longitude numbers');
+  return { diet: profile.diet, allergens: [...new Set((profile.allergens || []).map((allergen) => allergen.trim().toLowerCase()))], city: profile.city.trim(), budget, address };
 }
 function createUser(profile, email = null, password = null) {
   const id = `U-${randomBytes(12).toString('hex')}`;

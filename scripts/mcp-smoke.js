@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = 3218;
-const child = spawn(process.execPath, ['src/server.js'], { cwd: root, env: { ...process.env, PORT: String(port), TWIGGY_NOW_ISO: '2026-12-26T18:00:00+05:30', TWIGGY_STATE_PATH: path.join(root, '.data', `mcp-smoke-${process.pid}.json`), LLM_BASE_URL: '', LLM_API_KEY: '', LLM_MODEL: '' }, stdio: 'ignore' });
+const child = spawn(process.execPath, ['src/server.js'], { cwd: root, env: { ...process.env, NODE_ENV: 'test', ENABLE_EVAL_AUTH: 'true', PORT: String(port), TWIGGY_NOW_ISO: '2026-12-26T18:00:00+05:30', TWIGGY_STATE_PATH: path.join(root, '.data', `mcp-smoke-${process.pid}.json`), LLM_BASE_URL: '', LLM_API_KEY: '', LLM_MODEL: '' }, stdio: 'ignore' });
 const base = `http://127.0.0.1:${port}`;
 async function post(route, body, token) {
   return fetch(`${base}${route}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });

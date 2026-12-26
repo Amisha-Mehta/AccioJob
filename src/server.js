@@ -247,7 +247,10 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/mcp' && req.method === 'GET') return send(res, 405, { error: 'Use Streamable HTTP POST for MCP requests' });
     if (url.pathname.startsWith('/api/')) {
       const b = ['POST','PUT','PATCH'].includes(req.method) ? await bodyOf(req) : {};
-      if (url.pathname === '/api/eval/token' && req.method === 'POST') return send(res, 201, auth.evalToken(b));
+      if (url.pathname === '/api/eval/token' && req.method === 'POST') {
+        if (process.env.ENABLE_EVAL_AUTH !== 'true' && process.env.NODE_ENV === 'production') return send(res, 404, { error: 'Route not found' });
+        return send(res, 201, auth.evalToken(b));
+      }
       if (url.pathname === '/api/auth/signup' && req.method === 'POST') return send(res, 201, auth.signup(b));
       if (url.pathname === '/api/auth/login' && req.method === 'POST') return send(res, 200, auth.login(b));
       if (url.pathname === '/api/me' && req.method === 'GET') return send(res, 200, publicUser(mustUser(req)));
