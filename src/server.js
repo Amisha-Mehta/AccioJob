@@ -2,12 +2,23 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as auth from './auth.js';
-import * as commerce from './commerce.js';
-import { restaurants, dishes, restaurantById, readState, mutate } from './store.js';
-import { handleMcp } from './mcp.js';
-
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+function loadLocalEnv(file) {
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (!match || process.env[match[1]] !== undefined) continue;
+    let value = match[2];
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
+    process.env[match[1]] = value;
+  }
+}
+loadLocalEnv(path.join(root, '.env'));
+const auth = await import('./auth.js');
+const commerce = await import('./commerce.js');
+const { restaurants, dishes, restaurantById, readState, mutate } = await import('./store.js');
+const { handleMcp } = await import('./mcp.js');
+const { agentConfigured, runAgent } = await import('./agent.js');
 const port = Number(process.env.PORT || 3000);
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml' };
 const send = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': process.env.CORS_ORIGIN || '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-session-id', 'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS' }); res.end(data === undefined ? '' : JSON.stringify(data)); };
@@ -22,17 +33,20 @@ function publicUser(u) { return { id: u.id, profile: u.profile }; }
 function getCartRoute(user) { return commerce.viewCart(user); }
 
 function ask(message, trace = []) { return { message, needs_confirmation: false, tool_calls: trace }; }
-function chat(user, text) {
+async function chat(user, text) {
   const prompt = String(text || '').trim();
   if (!prompt) return ask('Tell me what you would like to eat, and include any budget or delivery-time limits.');
-  const yes = /^(yes|yeah|yep|confirm|place it|order it|go ahead|looks good)[!. ]*$/i.test(prompt);
-  const no = /^(no|nope|nah|start over|clear it|discard)(?:[\s,.!]|$)/i.test(prompt);
+  const yes = /^(yes|yeah|yep|confirm|place it|order it|go ahead|looks good|keep it|keep the cart)[!. ]*$/i.test(prompt);
+  const no = /^(no|nope|nah)\b/i.test(prompt);
+  const startOver = /^(?:start\s+over+e?|start\s+again|start\s+fresh|clear(?:\s+it|\s+the\s+cart)?|discard)(?:[\s,.!]|$)/i.test(prompt);
   const history = readState().chat?.[user.id] || {};
   const trace = [];
   if (history.awaiting_cart_decision) {
-    if (no) {
+    if (no || startOver) {
+      const pendingRequest = history.pending_request;
       const cart = commerce.clearCart(user);
       mutate((s) => { delete s.chat[user.id]; });
+      if (pendingRequest) return await chat(user, pendingRequest);
       return { ...ask('Okay, I cleared the cart. What would you like to look for instead?'), cart };
     }
     if (yes) {
@@ -108,7 +122,18 @@ function chat(user, text) {
     trace.push({ name: 'get_menu', result: { restaurant_id: restaurantId, safe_items: menu.items.length } }, { name: 'add_to_cart', result: cart });
     return previewForChat(user, trace);
   }
-  const orderWords = /\b(order|food|eat|lunch|dinner|breakfast|biryani|dosa|pizza|burger|curry|prawn|chicken|paneer|dessert|chinese|spicy|jain|vegetarian|veg)\b/i.test(prompt);
+  const orderWords = /\b(order|food|eat|lunch|dinner|breakfast|biryani|dosa|pizza|burger|curry|prawn|chicken|paneer|dessert|chinese|spicy|jain|vegetarian|veg|noodles?|ramen|pasta|soup|salad)\b/i.test(prompt);
+  if (agentConfigured()) {
+    if (current.items.length && orderWords) {
+      mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_cart_decision: true, pending_request: prompt, active_restaurant_id: current.items[0].dish.restaurant_id }; });
+      return ask('Your cart already has items. Should I keep it, or start over with this new request? Reply “yes” to keep it or “no” to clear it.');
+    }
+    const result = await runAgent(user, prompt);
+    trace.push(...result.trace);
+    if (result.preview) return previewForChat(user, trace, result.preview);
+    if (result.needsPreview) return previewForChat(user, trace);
+    return { ...ask(result.message, trace), ...(result.menu ? { menu: result.menu } : {}) };
+  }
   if (!orderWords && !current.items.length) return ask('What kind of food would you like, and do you have a budget or delivery-time limit?');
   const budgetMatch = prompt.match(/(?:under|below|less than|within)\s*[₹rs. ]*([\d,]+)/i);
   const explicitBudget = Boolean(budgetMatch);
@@ -127,12 +152,12 @@ function chat(user, text) {
   const ranked = safeMatches.map((entry) => ({ ...entry, score: words.reduce((n, w) => n + (entry.dish.name.toLowerCase().includes(w) || entry.r.cuisine.toLowerCase().includes(w) ? 2 : 0), 0) + entry.dish.rating / 10 })).sort((a, b) => b.score - a.score);
   let choice = ranked[0];
   if (!choice) return ask('I could not find a safe match within those limits. Would you like to relax the budget, delivery time, or food preference?', trace);
-  const requestedTarget = ['biryani','dosa','prawn','chicken','paneer','curry','rice','pizza','burger','dessert','chinese'].some((w) => prompt.toLowerCase().includes(w));
+  const requestedTarget = ['biryani','dosa','prawn','chicken','paneer','curry','rice','pizza','burger','dessert','chinese','noodle','ramen','pasta','soup','salad'].some((w) => prompt.toLowerCase().includes(w));
   if (requestedTarget && choice.score < 2) return ask('I could not find a safe match within those limits. Would you like to relax the budget, delivery time, or food preference?', trace);
   if (!explicitBudget && choice.dish.price * qty > 2000) return ask(`That quantity would total about ₹${choice.dish.price * qty}, above ₹2,000. Would you like to continue with this amount?`, trace);
   if (!explicitBudget && choice.dish.price * qty > budget) return ask(`That cart is about ₹${choice.dish.price * qty}, above your default budget of ₹${budget}. Would you like to continue?`, trace);
   if (current.items.length) {
-    mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_cart_decision: true, active_restaurant_id: current.items[0].dish.restaurant_id }; });
+    mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_cart_decision: true, pending_request: prompt, active_restaurant_id: current.items[0].dish.restaurant_id }; });
     return ask('Your cart already has items. Should I keep it, or start over with this new request? Reply “yes” to keep it or “no” to clear it.', trace);
   }
   const found = commerce.searchRestaurants(user, { city, limit: 50, max_eta: etaLimit || undefined });
@@ -141,9 +166,9 @@ function chat(user, text) {
   trace.push({ name: 'add_to_cart', result: added });
   return previewForChat(user, trace);
 }
-function previewForChat(user, trace) {
-  const preview = commerce.previewOrder(user);
-  trace.push({ name: 'preview_order', result: preview });
+function previewForChat(user, trace, existingPreview = null) {
+  const preview = existingPreview || commerce.previewOrder(user);
+  if (!existingPreview) trace.push({ name: 'preview_order', result: preview });
   mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), confirmation_id: preview.confirmation_id, high_value: preview.total > 2000, total: preview.total, high_value_ack: false, awaiting_cart_decision: false, active_restaurant_id: preview.restaurant.id }; });
   const items = preview.items.map((x) => `${x.quantity} × ${x.dish.name}`).join(', ');
   return { message: `Cart preview: ${items}. Subtotal ₹${preview.subtotal}; estimated delivery ${preview.delivery_eta_minutes} minutes. Reply yes to place the order.`, needs_confirmation: true, cart: preview, tool_calls: trace };
@@ -173,7 +198,7 @@ const server = http.createServer(async (req, res) => {
       match = url.pathname.match(/^\/api\/orders\/([^/]+)$/);
       if (match && req.method === 'GET') return send(res, 200, commerce.trackOrder(mustUser(req), match[1]));
       if (match && req.method === 'DELETE') return send(res, 200, commerce.cancelOrder(mustUser(req), match[1]));
-      if (url.pathname === '/api/chat' && req.method === 'POST') return send(res, 200, chat(mustUser(req), b.message));
+      if (url.pathname === '/api/chat' && req.method === 'POST') return send(res, 200, await chat(mustUser(req), b.message));
       return send(res, 404, { error: 'API route not found' });
     }
     const requested = url.pathname === '/' ? '/index.html' : url.pathname;

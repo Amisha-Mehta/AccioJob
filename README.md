@@ -46,11 +46,27 @@ The smoke script initializes the MCP endpoint, lists all eight tools, calls rest
 npm run chat:smoke
 ```
 
-It verifies menu browsing, selecting a menu item, declining an order, and clearing a cart after answering “no” to a keep-or-start-over question. Restaurant descriptions are never passed to the agent or treated as instructions.
+It verifies menu browsing, selecting a menu item, declining an order, and clearing a cart after answering “no” to a keep-or-start-over question. The chat remembers the pending request, so “start over” clears the old cart and resumes the new request.
 
 ## Agent and guardrails
 
-Genie currently uses a deterministic local intent parser, so no model key is required and its estimated model cost is zero. It supports basic food and constraint matching, asks when a request is vague, shows the current restaurant’s safe menu with add buttons, supports cart quantity edits and a less-spicy swap, shows a cart preview, and waits for `yes` before order placement. Short replies such as “yes” and “no” are interpreted against the pending confirmation or cart question.
+Genie works without an AI provider using a deterministic local intent parser. For more natural multi-turn conversation, optionally configure an OpenAI-compatible chat completions API in `.env`:
+
+```dotenv
+LLM_BASE_URL=https://your-provider.example/v1
+LLM_API_KEY=your-secret-key
+LLM_MODEL=your-tool-calling-model
+```
+
+Restart the server after setting these values. The key stays server-side. When enabled, the provider receives chat messages, the user's city/diet/allergen/budget profile, and results from commerce tools. Do not enable it if that data should not be sent to the configured provider. The agent can search, browse, and edit through typed tools; server-side commerce rules still enforce diet, allergen, restaurant, and budget constraints. The agent cannot place an order: the user must confirm the server-generated preview in a separate chat turn.
+
+The adapter is provider-agnostic and uses the OpenAI-compatible `/chat/completions` tool-call format. Verify that your selected provider and model support tool calls. No external service is needed for the fallback mode. Run the adapter and checkout safety smoke check with:
+
+```sh
+npm run agent:smoke
+```
+
+Genie asks a short clarification when the request is ambiguous, shows menu choices, supports cart quantity edits and a less-spicy swap, and waits for `yes` before order placement. Short replies such as “yes” and “no” are interpreted against the pending confirmation or cart question.
 
 Diet and allergen rules are enforced inside menu and cart operations, including MCP calls. Jain dishes must be marked Jain-friendly. Requested cart totals can be capped with `max_total`. Restaurant operating hours are checked when adding cart items and again at preview and placement. Restaurant descriptions are not read by the agent. ETA is prep time plus distance-based travel time at 21 km/h; when an address coordinate is unavailable, the city centre is used as the destination estimate.
 

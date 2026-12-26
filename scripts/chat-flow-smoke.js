@@ -30,9 +30,13 @@ try {
   if (!/will not place/i.test(decline.message) || !decline.message.includes('still here')) throw new Error('No did not decline the order while preserving the cart');
   const newRequest = await chat('a dessert under ₹250');
   if (!/keep it|start over/i.test(newRequest.message)) throw new Error('New request did not ask what to do with the existing cart');
-  const clear = await chat('no');
-  if (clear.cart?.items.length !== 0 || !/cleared the cart/i.test(clear.message)) throw new Error('No did not clear the cart when asked keep or start over');
-  console.log(JSON.stringify({ menuQuestion: 'shows menu', menuSelection: 'adds and previews', noToOrder: 'declines and preserves cart', noToKeepCart: 'clears cart' }, null, 2));
+  const clearAndResume = await chat('start overe');
+  if (!clearAndResume.needs_confirmation || clearAndResume.cart?.items.length !== 1 || clearAndResume.cart.items[0].dish.name.toLowerCase().includes('masala dosa')) throw new Error('Typo-tolerant start over did not clear the old cart and resume the pending dessert request');
+  const noodles = await chat('Noodles');
+  if (!/keep it|start over/i.test(noodles.message)) throw new Error('New noodle request did not ask how to handle the existing cart');
+  const noodlesStarted = await chat('start overe');
+  if (!noodlesStarted.needs_confirmation || !noodlesStarted.cart?.items.some((x) => /noodle/i.test(x.dish.name))) throw new Error('The exact Noodles then start overe flow did not resume with a noodle item');
+  console.log(JSON.stringify({ menuQuestion: 'shows menu', menuSelection: 'adds and previews', noToOrder: 'declines and preserves cart', typoTolerantStartOver: 'clears old cart and resumes pending request', noodlesThenStartOver: 'places noodles in the new preview' }, null, 2));
 } finally {
   child.kill();
   if (fs.existsSync(stateFile)) fs.rmSync(stateFile, { force: true });
