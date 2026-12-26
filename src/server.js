@@ -142,10 +142,14 @@ async function chat(user, text) {
     try { return previewForChat(user, trace); } catch (error) { return ask(error.message); }
   }
   if (no && current.items.length) return ask('Okay, I will not place an order. Your cart stays here. Say “clear my cart” to remove it, or tell me what to change.');
-  if (/\b(make it|change it|set it)\s+to\s+(\d+)|\bmake it two\b/i.test(prompt)) {
+  if (/\b(make it|change it|set it|make the|change the|set the)\b/i.test(prompt)) {
     if (!current.items.length) return ask('What would you like me to make two of?');
-    const qty = Number(prompt.match(/\bto\s+(\d+)/i)?.[1] || 2);
-    const line = current.items[0];
+    const quantityText = prompt.match(/\b(?:to\s+)?(\d+)\b/i)?.[1] || (/\btwo\b/i.test(prompt) ? '2' : /\bthree\b/i.test(prompt) ? '3' : /\bfour\b/i.test(prompt) ? '4' : null);
+    const mentioned = current.items.filter((line) => normItem(prompt).includes(normItem(line.dish.name)));
+    const line = mentioned.length === 1 ? mentioned[0] : current.items.length === 1 ? current.items[0] : null;
+    if (!line) return ask(`Which cart item should I change? ${current.items.map((x) => x.dish.name).join(', ')}.`);
+    if (!quantityText) return ask(`What quantity should I set for ${line.dish.name}?`);
+    const qty = Number(quantityText);
     const updated = commerce.setCartQuantity(user, line.dish.id, qty);
     trace.push({ name: 'view_cart', result: updated });
     return previewForChat(user, trace);
@@ -174,11 +178,20 @@ async function chat(user, text) {
   }
   if (current.items.length && /\b(swap|replace|less spicy)\b/i.test(prompt)) {
     const restaurantId = current.items[0].dish.restaurant_id;
-    const menu = commerce.getMenu(user, restaurantId, { max_spice: 2 });
-    const replacement = menu.items.find((d) => !current.items.some((x) => x.dish.id === d.id));
-    if (!replacement) return ask('I could not find a safe less spicy replacement at this restaurant. Want to browse another restaurant?');
-    commerce.setCartQuantity(user, current.items[0].dish.id, 0);
-    const cart = commerce.addToCart(user, replacement.id, current.items[0].quantity);
+    const mentioned = current.items.filter((line) => {
+      const fullName = normItem(line.dish.name);
+      if (fullName && normItem(prompt).includes(fullName)) return true;
+      return line.dish.name.toLowerCase().split(/[^a-z]+/).filter((word) => word.length > 3 && !['regular', 'special', 'large', 'combo'].includes(word)).some((word) => prompt.toLowerCase().includes(word));
+    });
+    const target = mentioned.length === 1 ? mentioned[0] : current.items.length === 1 ? current.items[0] : null;
+    if (!target) return ask(`Which cart item should I swap? ${current.items.map((x) => x.dish.name).join(', ')}.`);
+    const maxSpice = /less spicy|milder/i.test(prompt) ? Math.min(2, target.dish.spice_level - 1) : 2;
+    if (maxSpice < 0) return ask(`${target.dish.name} is already at the lowest spice level. Would you like a different kind of swap?`);
+    const menu = commerce.getMenu(user, restaurantId, { max_spice: maxSpice });
+    const replacement = menu.items.filter((d) => !current.items.some((x) => x.dish.id === d.id)).sort((a, b) => a.spice_level - b.spice_level || b.rating - a.rating)[0];
+    if (!replacement) return ask('I could not find a safe less spicy replacement at this restaurant. Would you like to choose another restaurant?');
+    commerce.setCartQuantity(user, target.dish.id, 0);
+    const cart = commerce.addToCart(user, replacement.id, target.quantity);
     trace.push({ name: 'get_menu', result: { restaurant_id: restaurantId, safe_items: menu.items.length } }, { name: 'add_to_cart', result: cart });
     return previewForChat(user, trace);
   }

@@ -38,6 +38,13 @@ try {
   if (!/keep it|start over/i.test(noodles.message)) throw new Error('New noodle request did not ask how to handle the existing cart');
   const noodlesStarted = await chat('start overe');
   if (!noodlesStarted.needs_confirmation || !noodlesStarted.cart?.items.some((x) => /noodle/i.test(x.dish.name))) throw new Error('The exact Noodles then start overe flow did not resume with a noodle item');
+  const editUser = await request('/api/eval/token', 'POST', { diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 1000 });
+  await request('/api/cart/items', 'POST', { dish_id: 'D0001', quantity: 1 }, editUser.token);
+  const editChat = (message) => request('/api/chat', 'POST', { message }, editUser.token);
+  const doubled = await editChat('make it two');
+  if (!doubled.needs_confirmation || doubled.cart.items[0].quantity !== 2) throw new Error('Natural-language quantity edit did not update and preview the cart');
+  const swapped = await editChat('swap the dosa for something less spicy');
+  if (!swapped.needs_confirmation || swapped.cart.items.length !== 1 || swapped.cart.items[0].quantity !== 2 || swapped.cart.items[0].dish.spice_level >= 4) throw new Error('Targeted less-spicy swap did not preserve quantity and reduce spice');
   const secondUser = await request('/api/eval/token', 'POST', { diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500 });
   const cuisine = await request('/api/chat', 'POST', { message: 'Chinese' }, secondUser.token);
   if (!cuisine.restaurants?.length || cuisine.needs_confirmation || cuisine.restaurants[0].rating < cuisine.restaurants.at(-1).rating) throw new Error('Cuisine choice did not show restaurants sorted by dataset rating');
@@ -53,7 +60,7 @@ try {
   if (!/keep the current cart|start over/i.test(switchRestaurant.message)) throw new Error('Adding from a different restaurant did not ask before switching carts');
   const switched = await request('/api/chat', 'POST', { message: 'no' }, thirdUser.token);
   if (!switched.needs_confirmation || switched.cart?.items.length !== 1 || switched.cart.items[0].dish.restaurant_id !== thirdMenu.menu.restaurant.id) throw new Error('Starting over did not add the item from the selected restaurant');
-  console.log(JSON.stringify({ menuQuestion: 'shows restaurant choices', restaurantSelection: 'opens selected dataset menu', crossRestaurantAdd: 'asks before switching and resumes after start over', menuSelection: 'adds and previews', partialNameRemoval: 'removes the requested cart dish', noToOrder: 'declines and preserves cart', typoTolerantStartOver: 'clears old cart and resumes pending request', noodlesThenStartOver: 'places noodles in the new preview' }, null, 2));
+  console.log(JSON.stringify({ menuQuestion: 'shows restaurant choices', restaurantSelection: 'opens selected dataset menu', crossRestaurantAdd: 'asks before switching and resumes after start over', menuSelection: 'adds and previews', quantityEdit: 'updates named/current line and previews', targetedSwap: 'uses the referenced cart item and preserves quantity', partialNameRemoval: 'removes the requested cart dish', noToOrder: 'declines and preserves cart', typoTolerantStartOver: 'clears old cart and resumes pending request', noodlesThenStartOver: 'places noodles in the new preview' }, null, 2));
 } finally {
   child.kill();
   if (fs.existsSync(stateFile)) fs.rmSync(stateFile, { force: true });
