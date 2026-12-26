@@ -49,8 +49,24 @@ function cuisineFromPrompt(prompt) {
   return clearDishRequest ? null : cuisine;
 }
 function normItem(value) { return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function promptAllergens(prompt) {
+  if (!/\b(?:allerg(?:y|ic)|intoleran\w*|without|free\s+of|free\s+from|avoid|no|can't\s+have|cannot\s+have)\b/i.test(prompt)) return [];
+  const rules = [
+    [/\bpeanuts?\b/i, 'peanut'],
+    [/\b(?:tree\s+)?nuts?\b|\b(?:almonds?|walnuts?)\b/i, 'tree_nut'],
+    [/\b(?:tree\s+)?nuts?\b/i, 'peanut'],
+    [/\b(?:dairy|milk|milk\s+products?)\b/i, 'dairy'],
+    [/\beggs?\b/i, 'egg'],
+    [/\bgluten\b/i, 'gluten'],
+    [/\b(?:soy|soya|soybeans?)\b/i, 'soy'],
+    [/\b(?:shellfish|prawns?|shrimp)\b/i, 'shellfish']
+  ];
+  return [...new Set(rules.filter(([pattern]) => pattern.test(prompt)).map(([, allergen]) => allergen))];
+}
 async function chat(user, text) {
   const prompt = String(text || '').trim();
+  const mentionedAllergens = promptAllergens(prompt);
+  if (mentionedAllergens.length) user = { ...user, profile: { ...user.profile, allergens: [...new Set([...(user.profile.allergens || []), ...mentionedAllergens])] } };
   if (!prompt) return ask('Tell me what you would like to eat, and include any budget or delivery-time limits.');
   const yes = /^(yes|yeah|yep|confirm|place it|order it|go ahead|looks good|keep it|keep the cart)[!. ]*$/i.test(prompt);
   const no = /^(no|nope|nah)\b/i.test(prompt);

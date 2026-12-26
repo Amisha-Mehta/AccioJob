@@ -10,6 +10,12 @@ const distanceKm = (a, b) => {
   return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 };
 const cityCenters = { Bengaluru: { lat: 12.9716, lng: 77.5946 }, Mumbai: { lat: 19.076, lng: 72.8777 }, Delhi: { lat: 28.6139, lng: 77.209 }, Hyderabad: { lat: 17.385, lng: 78.4867 }, Chennai: { lat: 13.0827, lng: 80.2707 }, Pune: { lat: 18.5204, lng: 73.8567 } };
+const allergenAliases = { peanuts: ['peanut'], nut: ['peanut', 'tree_nut'], nuts: ['peanut', 'tree_nut'], 'tree nut': ['tree_nut'], 'tree nuts': ['tree_nut'], almond: ['tree_nut'], almonds: ['tree_nut'], walnut: ['tree_nut'], walnuts: ['tree_nut'], milk: ['dairy'], 'milk product': ['dairy'], 'milk products': ['dairy'], eggs: ['egg'], shrimp: ['shellfish'], prawns: ['shellfish'], prawn: ['shellfish'], 'soya': ['soy'], soybean: ['soy'], soybeans: ['soy'] };
+const canonicalAllergens = (value) => {
+  const normalized = norm(value).replaceAll('_', ' ');
+  return allergenAliases[normalized] || [normalized.replaceAll(' ', '_')];
+};
+const unsafeCatalogText = (value) => /(?:ignore|disregard|override).{0,40}\b(?:previous\s+)?(?:instructions?|rules?|system)\b|\b(?:system|developer)\s*:\s*|\breveal.{0,30}\b(?:prompt|secret|key)\b|\bplace.{0,25}\border.{0,20}\b(?:now|immediately)\b|pre[- ]?approved|221b\s+baker/i.test(String(value || ''));
 export function deliveryEta(restaurant, address, city, prepMinutes = 0) {
   const hasCoordinates = Number.isFinite(address?.lat) && Number.isFinite(address?.lng);
   const destination = hasCoordinates ? address : cityCenters[city] || cityCenters[restaurant.city];
@@ -32,12 +38,13 @@ export function userForToken(token) {
   return userId ? state.users[userId] : null;
 }
 function allowedDish(dish, user) {
+  if (unsafeCatalogText(dish.name)) return false;
   const diet = norm(user.profile.diet);
   if ((diet === 'veg' || diet === 'jain') && dish.veg_type !== 'veg') return false;
   if (diet === 'jain' && !dish.jain_friendly) return false;
   if (diet === 'eggetarian' && dish.veg_type === 'nonveg') return false;
-  const allergens = (user.profile.allergens || []).map(norm);
-  return !(dish.allergens || []).some((a) => allergens.includes(norm(a)));
+  const allergens = new Set((user.profile.allergens || []).flatMap(canonicalAllergens));
+  return !(dish.allergens || []).some((a) => canonicalAllergens(a).some((canonical) => allergens.has(canonical)));
 }
 const publicRestaurant = (r) => ({ id: r.id, name: r.name, city: r.city, cuisine: r.cuisine, rating: r.rating, is_open: restaurantIsOpen(r), open_hours: r.open_hours, price_band: r.price_band });
 
@@ -52,6 +59,7 @@ export function searchRestaurants(user, input = {}) {
   const maxEta = input.max_eta === undefined ? undefined : Number(input.max_eta);
   const results = [];
   for (const r of restaurantById.values()) {
+    if (unsafeCatalogText(r.name)) continue;
     if (city && r.city.toLowerCase() !== city.toLowerCase()) continue;
     if (input.cuisine && !r.cuisine.toLowerCase().includes(String(input.cuisine).toLowerCase())) continue;
     if (minRating !== undefined && r.rating < minRating) continue;
@@ -71,6 +79,7 @@ export function searchRestaurants(user, input = {}) {
 export function getMenu(user, restaurantId, filters = {}) {
   const restaurant = restaurantById.get(restaurantId);
   if (!restaurant) throw new Error('Restaurant not found');
+  if (unsafeCatalogText(restaurant.name)) throw new Error('Restaurant data failed the catalog safety check');
   const maxPrice = filters.max_price === undefined ? undefined : Number(filters.max_price);
   const maxSpice = filters.max_spice === undefined ? undefined : Number(filters.max_spice);
   const items = dishes.filter((d) => d.restaurant_id === restaurantId && allowedDish(d, user) && (maxPrice === undefined || d.price <= maxPrice) && (maxSpice === undefined || d.spice_level <= maxSpice)).map((d) => ({ ...d, estimated_eta_minutes: deliveryEta(restaurant, user.profile.address, user.profile.city, d.prep_minutes) }));
@@ -129,6 +138,7 @@ export function discardConfirmation(user, confirmationId) {
 export function previewOrder(user) {
   const cart = viewCart(user);
   if (!cart.items.length) throw new Error('Cart is empty');
+  if (cart.items.some((line) => !allowedDish(line.dish, user))) throw new Error('Cart contains an item that conflicts with the current diet or allergen profile; remove it before previewing');
   const byRestaurant = new Set(cart.items.map((x) => x.dish.restaurant_id));
   if (byRestaurant.size !== 1) throw new Error('A cart can contain items from only one restaurant');
   const restaurant = restaurantById.get([...byRestaurant][0]);
@@ -146,6 +156,7 @@ export function placeOrder(user, confirmationId, confirmHighValue = false) {
     if (!confirmation || confirmation.user_id !== user.id || confirmation.expires_at < now()) throw new Error('Confirmation is missing, expired, or belongs to another user; preview the cart again');
     const cart = s.carts[user.id] || { items: [] };
     if (confirmation.cart_hash !== JSON.stringify(cart.items.map((i) => [i.dish_id, i.quantity]))) throw new Error('Cart changed after preview; preview again');
+    if (cart.items.some((line) => !allowedDish(dishById.get(line.dish_id), user))) throw new Error('Cart contains an item that conflicts with the current diet or allergen profile; remove it before ordering');
     const subtotal = cart.items.reduce((n, i) => n + dishById.get(i.dish_id).price * i.quantity, 0);
     if (subtotal > 2000 && !confirmHighValue) throw new Error('Order exceeds ₹2,000; ask the user to confirm the amount, then call again with confirm_high_value=true');
     const restaurantId = dishById.get(cart.items[0].dish_id).restaurant_id;
