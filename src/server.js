@@ -45,8 +45,8 @@ function requestedBudget(prompt) {
   const match = String(prompt || '').match(/(?:under|below|less than|within)\s*[₹rs. ]*([\d,]+)/i);
   return match ? Number(match[1].replaceAll(',', '')) : null;
 }
-function restaurantChoices(user, cuisine = undefined, maxPrice = null) {
-  const found = commerce.searchRestaurants(user, { city: user.profile.city, ...(cuisine ? { cuisine } : {}), ...(maxPrice ? { max_price: maxPrice } : {}), open_now: true, limit: 50 });
+function restaurantChoices(user, cuisine = undefined, maxPrice = null, openNow = true) {
+  const found = commerce.searchRestaurants(user, { city: user.profile.city, ...(cuisine ? { cuisine } : {}), ...(maxPrice ? { max_price: maxPrice } : {}), open_now: openNow, limit: 50 });
   return found.filter((restaurant) => !maxPrice || restaurant.safe_menu_items > 0).slice(0, 8);
 }
 function cuisineFromPrompt(prompt) {
@@ -241,7 +241,15 @@ async function chat(user, text) {
   if (requestedCuisine) {
     const maxPrice = requestedBudget(prompt);
     const choices = restaurantChoices(user, requestedCuisine, maxPrice);
-    if (!choices.length) return ask(`I couldn't find an open ${requestedCuisine} restaurant in ${user.profile.city} that fits your saved preferences. Want to try another cuisine or city?`);
+    if (!choices.length) {
+      const closed = restaurantChoices(user, requestedCuisine, maxPrice, false).filter((restaurant) => !restaurant.is_open);
+      if (closed.length) {
+        const openingTimes = [...new Set(closed.map((restaurant) => restaurant.open_hours?.split('-')[0]).filter(Boolean))];
+        const openingNote = openingTimes.length ? ` The dataset lists opening from ${openingTimes.join(', ')}.` : '';
+        return ask(`Samajh gaya — you want ${requestedCuisine} food. The matching restaurants in ${user.profile.city} are closed right now (${closed.map((restaurant) => restaurant.name).join(', ')}).${openingNote} Want me to find a ${requestedCuisine} place for later, or show restaurants that are open now?`);
+      }
+      return ask(`Samajh gaya — you want ${requestedCuisine} food. I couldn't find an open ${requestedCuisine} restaurant in ${user.profile.city}${maxPrice ? ` with dishes under ₹${maxPrice}` : ''}. Want me to try another cuisine or city?`);
+    }
     mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), menu_max_price: maxPrice }; });
     const budgetNote = maxPrice ? ` with menu items under ₹${maxPrice}` : '';
     return { ...ask(`Here are the top-rated open ${requestedCuisine} restaurants in ${user.profile.city}${budgetNote}. Choose one to view its menu; ratings and availability come from our restaurant dataset.`), restaurants: choices };
