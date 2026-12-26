@@ -5,6 +5,9 @@ export function normalizeHinglishPrompt(input) {
   const lower = prompt.toLowerCase();
   if (/^(haan|han|haanji|yes)$/i.test(lower)) return 'yes';
   if (/^(nahi|nahin|no)$/i.test(lower)) return 'no';
+  if (/^(?:jo\s+)?(?:open|khule?|khuli)\s+(?:hai|hain|ho)\s+(?:vo|woh)\s+(?:dikhao|dikhado|batao|show)$/i.test(lower)
+    || /^(?:koi\s+bhi\s+)?(?:jo\s+)?(?:abhi\s+)?(?:open|khula|khule|khuli)\s+(?:ho|hai|hain)$/i.test(lower)
+    || /^koi\s+bhi\s+jo\s+abhi\s+khula\s+ho$/i.test(lower)) return 'show open restaurants';
   if (/^(cart\s+)?khaali\s+(?:kar(?:o|na)?|clear)$/i.test(lower)) return 'clear my cart';
   if (/^(menu\s+)?(?:dikhao|dikhana|batao)$/i.test(lower)) return 'show menu';
   if (/^(mujhe\s+)?menu\s+(?:dikhao|dikhana|batao)$/i.test(lower)) return 'show menu';

@@ -246,13 +246,32 @@ async function chat(user, text) {
       if (closed.length) {
         const openingTimes = [...new Set(closed.map((restaurant) => restaurant.open_hours?.split('-')[0]).filter(Boolean))];
         const openingNote = openingTimes.length ? ` The dataset lists opening from ${openingTimes.join(', ')}.` : '';
-        return ask(`Samajh gaya — you want ${requestedCuisine} food. The matching restaurants in ${user.profile.city} are closed right now (${closed.map((restaurant) => restaurant.name).join(', ')}).${openingNote} Want me to find a ${requestedCuisine} place for later, or show restaurants that are open now?`);
+        mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_open_restaurants: true, pending_cuisine: requestedCuisine }; });
+        return ask(`Samajh gaya — you want ${requestedCuisine} food. The matching restaurants in ${user.profile.city} are closed right now (${closed.map((restaurant) => restaurant.name).join(', ')}).${openingNote} Want me to show any restaurants that are open now?`);
       }
       return ask(`Samajh gaya — you want ${requestedCuisine} food. I couldn't find an open ${requestedCuisine} restaurant in ${user.profile.city}${maxPrice ? ` with dishes under ₹${maxPrice}` : ''}. Want me to try another cuisine or city?`);
     }
     mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), menu_max_price: maxPrice }; });
     const budgetNote = maxPrice ? ` with menu items under ₹${maxPrice}` : '';
     return { ...ask(`Here are the top-rated open ${requestedCuisine} restaurants in ${user.profile.city}${budgetNote}. Choose one to view its menu; ratings and availability come from our restaurant dataset.`), restaurants: choices };
+  }
+  const openRestaurantRequest = /\b(?:show open restaurants|open restaurants|restaurants? open|any restaurants? open|find open restaurants)\b/i.test(prompt);
+  const savedBudgetReminder = history.awaiting_open_restaurants
+    && /\bbudget\b/i.test(prompt)
+    && /\b(?:profile|saved|already|account|settings?)\b|\bmai\b/i.test(prompt);
+  if (openRestaurantRequest || savedBudgetReminder) {
+    const choices = restaurantChoices(user);
+    const budgetNote = ` I’ll use your saved ₹${Number(user.profile.budget ?? 500)} maximum when checking the order.`;
+    if (!choices.length) {
+      const closed = restaurantChoices(user, undefined, null, false).filter((restaurant) => !restaurant.is_open);
+      const openingTimes = [...new Set(closed.map((restaurant) => restaurant.open_hours?.split('-')[0]).filter(Boolean))];
+      const nextOpenNote = openingTimes.length ? ` The dataset lists the next opening time as ${openingTimes.join(', ')}.` : '';
+      mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_open_restaurants: true }; });
+      return ask(`Abhi ${user.profile.city} mein koi restaurant open nahi hai.${nextOpenNote}${budgetNote} I can show options when they open, or you can ask me to check again later.`);
+    }
+    mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_open_restaurants: false, open_restaurant_results: true }; });
+    trace.push({ name: 'search_restaurants', result: { city: user.profile.city, open_now: true, matches: choices.length } });
+    return { ...ask(`Here are the highest-rated restaurants open now in ${user.profile.city}.${budgetNote} Choose one to see its menu.`), restaurants: choices };
   }
   if (current.items.length && /\b(swap|replace|less spicy)\b/i.test(prompt)) {
     const restaurantId = current.items[0].dish.restaurant_id;
