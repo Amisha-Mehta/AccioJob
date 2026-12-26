@@ -171,7 +171,10 @@ async function chat(user, text) {
     }
     return previewForChat(user, trace);
   }
-  if (/\b(menu|show me|browse|what.*available|what dishes)\b/i.test(prompt)) {
+  // A cuisine discovery request such as "show me the best Chinese restaurants"
+  // contains "show me" but is asking for restaurants, not the active restaurant's menu.
+  // Let the dataset-backed cuisine search below handle it before using chat history.
+  if (/\b(menu|show me|browse|what.*available|what dishes)\b/i.test(prompt) && !cuisineFromPrompt(prompt)) {
     const requestedRestaurant = restaurants.find((r) => prompt.toLowerCase().includes(r.name.toLowerCase()));
     const restaurantId = requestedRestaurant?.id || current.items[0]?.dish.restaurant_id || history.active_restaurant_id;
     if (!restaurantId) return { ...ask('Choose a restaurant to open its menu. These are the highest-rated open options in your city.'), restaurants: restaurantChoices(user) };
