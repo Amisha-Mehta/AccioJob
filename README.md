@@ -107,3 +107,9 @@ These are results from the included deterministic evaluation harness, not an ind
 ## Git checkpoints
 
 Implementation is committed in small checkpoints. Sync remote changes with `git pull --rebase origin main`; publish local commits with `git push origin main`.
+
+## Bonus: voice and Hinglish
+
+The chat accepts common Hinglish order phrases and confirmation replies (for example, “mujhe menu dikhao”, “peanut ke bina”, “do bana do”, “haanji”, and “nahi”). Normalization happens before the same deterministic conversation and commerce guardrails run; it does not bypass diet, allergen, budget, or confirmation checks.
+
+The web chat has optional speech input and read-aloud replies using the browser Web Speech APIs. Voice input uses the browser's `en-IN` recognition locale and fills the message box before sending the transcript through the normal chat flow. Users must press Send (or the voice button submits the recognized transcript) and still confirm an order in chat. Voice replies are off by default and can be enabled with the “Voice replies” control. Availability and recognition quality depend on the browser; Chrome-based browsers generally provide the best Web Speech support. No audio is stored by Twiggy Genie.

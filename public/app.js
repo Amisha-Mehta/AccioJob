@@ -1,5 +1,7 @@
 let token = localStorage.getItem('twiggy_token');
 let loginMode = 'signup';
+let voiceRepliesEnabled = false;
+let recognition = null;
 const $ = (id) => document.getElementById(id);
 const dialog = $('login');
 
@@ -263,6 +265,12 @@ async function sendMessage(text) {
     }
     if (!result) throw new Error('Chat stream ended without a final result');
     bubble(result.message, 'genie', result.tool_calls, result.menu, result.restaurants, result.order, pending);
+    if (voiceRepliesEnabled && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const spoken = new SpeechSynthesisUtterance(result.message);
+      spoken.lang = 'en-IN';
+      window.speechSynthesis.speak(spoken);
+    }
     drawCart(result.cart || await api('/api/cart'));
   } catch (error) { pending.querySelector('.bubble-copy').textContent = error.message; }
   finally { submit.disabled = false; $('message').focus(); }
@@ -271,5 +279,38 @@ async function sendMessage(text) {
 $('composer').addEventListener('submit', (event) => {
   event.preventDefault();
   if ($('message').value.trim()) sendMessage($('message').value.trim());
+});
+
+$('voiceReplies').addEventListener('click', () => {
+  voiceRepliesEnabled = !voiceRepliesEnabled;
+  $('voiceReplies').setAttribute('aria-pressed', String(voiceRepliesEnabled));
+  $('voiceReplies').textContent = voiceRepliesEnabled ? '🔈 Voice replies on' : '🔈 Voice replies off';
+  if (!voiceRepliesEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+});
+
+$('voiceInput').addEventListener('click', () => {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) {
+    bubble('Voice input is not available in this browser. You can still type in English or Hinglish.');
+    return;
+  }
+  if (recognition) { recognition.stop(); return; }
+  recognition = new Recognition();
+  recognition.lang = 'en-IN';
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+  $('voiceInput').setAttribute('aria-pressed', 'true');
+  $('voiceInput').title = 'Listening…';
+  recognition.onresult = (event) => {
+    const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+    if (transcript) { $('message').value = transcript; sendMessage(transcript); }
+  };
+  recognition.onerror = () => bubble('I could not hear that clearly. Try again or type your request.');
+  recognition.onend = () => {
+    recognition = null;
+    $('voiceInput').setAttribute('aria-pressed', 'false');
+    $('voiceInput').title = 'Speak your order';
+  };
+  recognition.start();
 });
 start();
