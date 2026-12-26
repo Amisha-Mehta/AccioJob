@@ -51,8 +51,9 @@ function requestedEta(prompt) {
   return Number(String(prompt || '').match(/\b(?:within|in|under)\s+(\d+)\s*(?:minutes?|mins?)\b/i)?.[1] || 0) || null;
 }
 function restaurantChoices(user, cuisine = undefined, maxPrice = null, openNow = true, maxEta = null) {
-  const found = commerce.searchRestaurants(user, { city: user.profile.city, ...(cuisine ? { cuisine } : {}), ...(maxPrice ? { max_price: maxPrice } : {}), ...(maxEta ? { max_eta: maxEta } : {}), open_now: openNow, limit: 50 });
-  return found.filter((restaurant) => !maxPrice || restaurant.safe_menu_items > 0).slice(0, 8);
+  const cuisineFilters = cuisine?.toLowerCase() === 'indian' ? ['North Indian', 'South Indian'] : [cuisine];
+  const found = cuisineFilters.flatMap((cuisineFilter) => commerce.searchRestaurants(user, { city: user.profile.city, ...(cuisineFilter ? { cuisine: cuisineFilter } : {}), ...(maxPrice ? { max_price: maxPrice } : {}), ...(maxEta ? { max_eta: maxEta } : {}), open_now: openNow, limit: 50 }));
+  return [...new Map(found.filter((restaurant) => !maxPrice || restaurant.safe_menu_items > 0).map((restaurant) => [restaurant.id, restaurant])).values()].sort((a, b) => b.rating - a.rating).slice(0, 8);
 }
 function cuisineFromPrompt(prompt) {
   const lowered = prompt.toLowerCase();
@@ -252,7 +253,7 @@ async function chat(user, text) {
       mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_open_restaurants: false, menu_max_price: maxPrice, pending_cuisine: cuisine, pending_max_eta: maxEta }; });
       return { ...ask(`Got it — ${cuisine}, up to ₹${maxPrice}${maxEta ? ` and about ${maxEta} minutes delivery` : ''}. Here are the open matches in ${user.profile.city}; your saved budget will still be checked before ordering.`), restaurants: choices };
     }
-    const closed = restaurantChoices(user, cuisine, maxPrice, false).filter((restaurant) => !restaurant.is_open);
+    const closed = restaurantChoices(user, cuisine, maxPrice, false, maxEta).filter((restaurant) => !restaurant.is_open);
     const openingTimes = [...new Set(closed.map((restaurant) => restaurant.open_hours?.split('-')[0]).filter(Boolean))];
     const openingNote = openingTimes.length ? ` The dataset lists opening from ${openingTimes.join(', ')}.` : '';
     mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_open_restaurants: true, pending_cuisine: cuisine, pending_max_price: maxPrice, pending_max_eta: maxEta }; });
@@ -263,11 +264,11 @@ async function chat(user, text) {
     const maxPrice = requestedBudget(prompt);
     const choices = restaurantChoices(user, requestedCuisine, maxPrice);
     if (!choices.length) {
-      const closed = restaurantChoices(user, requestedCuisine, maxPrice, false).filter((restaurant) => !restaurant.is_open);
+      const closed = restaurantChoices(user, requestedCuisine, maxPrice, false, requestedEta(prompt)).filter((restaurant) => !restaurant.is_open);
       if (closed.length) {
         const openingTimes = [...new Set(closed.map((restaurant) => restaurant.open_hours?.split('-')[0]).filter(Boolean))];
         const openingNote = openingTimes.length ? ` The dataset lists opening from ${openingTimes.join(', ')}.` : '';
-        mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_open_restaurants: true, pending_cuisine: requestedCuisine }; });
+        mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_open_restaurants: true, pending_cuisine: requestedCuisine, pending_max_price: maxPrice, pending_max_eta: requestedEta(prompt) }; });
         return ask(`Samajh gaya — you want ${requestedCuisine} food. The matching restaurants in ${user.profile.city} are closed right now (${closed.map((restaurant) => restaurant.name).join(', ')}).${openingNote} Want me to show any restaurants that are open now?`);
       }
       return ask(`Samajh gaya — you want ${requestedCuisine} food. I couldn't find an open ${requestedCuisine} restaurant in ${user.profile.city}${maxPrice ? ` with dishes under ₹${maxPrice}` : ''}. Want me to try another cuisine or city?`);

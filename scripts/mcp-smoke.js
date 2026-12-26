@@ -23,14 +23,14 @@ try {
   const tools = (await listed.json()).result?.tools || [];
   const names = tools.map((x) => x.name);
   for (const name of ['search_restaurants','get_menu','add_to_cart','view_cart','preview_order','place_order','track_order','cancel_order']) if (!names.includes(name)) throw new Error(`Missing MCP tool ${name}`);
-  if (tools.some((tool) => !tool.outputSchema || tool.outputSchema.additionalProperties === true)) throw new Error('Every MCP tool must publish a typed, closed output schema');
+  if (tools.some((tool) => !tool.outputSchema || tool.outputSchema.type !== 'object' || tool.outputSchema.additionalProperties === true)) throw new Error('Every MCP tool must publish a typed, closed object output schema');
   let requestId = 3;
   async function tool(name, args, bearer = token) {
     const result = await post('/mcp', { jsonrpc: '2.0', id: requestId++, method: 'tools/call', params: { name, arguments: args } }, bearer);
     return (await result.json()).result;
   }
   const call = await tool('search_restaurants', { city: 'Bengaluru', vegetarian: true, limit: 3 });
-  if (call?.isError || !Array.isArray(call?.structuredContent)) throw new Error('MCP search_restaurants failed');
+  if (call?.isError || !Array.isArray(call?.structuredContent?.restaurants)) throw new Error('MCP search_restaurants failed');
   const peanutDish = JSON.parse(fs.readFileSync(path.join(root, 'data/dishes.json'), 'utf8')).find((d) => d.allergens.includes('peanut') && d.veg_type === 'veg');
   const blocked = await tool('add_to_cart', { dish_id: peanutDish.id, quantity: 1 });
   if (!blocked?.isError) throw new Error('MCP allowed a dish containing a profile allergen');
