@@ -11,7 +11,8 @@ const distanceKm = (a, b) => {
 };
 const cityCenters = { Bengaluru: { lat: 12.9716, lng: 77.5946 }, Mumbai: { lat: 19.076, lng: 72.8777 }, Delhi: { lat: 28.6139, lng: 77.209 }, Hyderabad: { lat: 17.385, lng: 78.4867 }, Chennai: { lat: 13.0827, lng: 80.2707 }, Pune: { lat: 18.5204, lng: 73.8567 } };
 export function deliveryEta(restaurant, address, city, prepMinutes = 0) {
-  const destination = address?.lat && address?.lng ? address : cityCenters[city] || cityCenters[restaurant.city];
+  const hasCoordinates = Number.isFinite(address?.lat) && Number.isFinite(address?.lng);
+  const destination = hasCoordinates ? address : cityCenters[city] || cityCenters[restaurant.city];
   return Math.ceil(distanceKm(restaurant, destination) / 0.35) + prepMinutes;
 }
 export function restaurantIsOpen(r) {
@@ -43,18 +44,26 @@ const publicRestaurant = (r) => ({ id: r.id, name: r.name, city: r.city, cuisine
 export function searchRestaurants(user, input = {}) {
   const q = String(input.query || '').toLowerCase();
   const city = input.city || user.profile.city;
+  const vegetarian = input.vegetarian === true || input.vegetarian === 'true';
+  const openNow = input.open_now === true || input.open_now === 'true';
+  const maxPrice = input.max_price === undefined ? undefined : Number(input.max_price);
+  const maxSpice = input.max_spice === undefined ? undefined : Number(input.max_spice);
+  const minRating = input.min_rating === undefined ? undefined : Number(input.min_rating);
+  const maxEta = input.max_eta === undefined ? undefined : Number(input.max_eta);
   const results = [];
   for (const r of restaurantById.values()) {
     if (city && r.city.toLowerCase() !== city.toLowerCase()) continue;
     if (input.cuisine && !r.cuisine.toLowerCase().includes(String(input.cuisine).toLowerCase())) continue;
-    if (input.min_rating && r.rating < input.min_rating) continue;
-    if (input.open_now && !restaurantIsOpen(r)) continue;
+    if (minRating !== undefined && r.rating < minRating) continue;
+    if (openNow && !restaurantIsOpen(r)) continue;
     if (q && !`${r.name} ${r.cuisine}`.toLowerCase().includes(q)) continue;
     const menu = dishes.filter((d) => d.restaurant_id === r.id && allowedDish(d, user));
-    const matching = menu.filter((d) => (!input.vegetarian || d.veg_type === 'veg') && (!input.max_price || d.price <= input.max_price) && (!input.max_spice || d.spice_level <= input.max_spice));
-    if (input.vegetarian && !matching.length) continue;
-    const eta = menu.length ? Math.min(...menu.map((d) => deliveryEta(r, user.profile.address, user.profile.city, d.prep_minutes))) : 35;
-    if (input.max_eta && eta > input.max_eta) continue;
+    const matching = menu.filter((d) => (!vegetarian || d.veg_type === 'veg') && (maxPrice === undefined || d.price <= maxPrice) && (maxSpice === undefined || d.spice_level <= maxSpice));
+    const hasMenuFilter = vegetarian || maxPrice !== undefined || maxSpice !== undefined;
+    if (hasMenuFilter && !matching.length) continue;
+    const etaMenu = matching.length ? matching : menu;
+    const eta = etaMenu.length ? Math.min(...etaMenu.map((d) => deliveryEta(r, user.profile.address, user.profile.city, d.prep_minutes))) : 35;
+    if (maxEta !== undefined && eta > maxEta) continue;
     results.push({ ...publicRestaurant(r), estimated_eta_minutes: eta, safe_menu_items: matching.length });
   }
   return results.sort((a, b) => b.rating - a.rating).slice(0, Math.min(input.limit || 20, 50));
@@ -62,7 +71,9 @@ export function searchRestaurants(user, input = {}) {
 export function getMenu(user, restaurantId, filters = {}) {
   const restaurant = restaurantById.get(restaurantId);
   if (!restaurant) throw new Error('Restaurant not found');
-  const items = dishes.filter((d) => d.restaurant_id === restaurantId && allowedDish(d, user) && (!filters.max_price || d.price <= filters.max_price) && (!filters.max_spice || d.spice_level <= filters.max_spice)).map((d) => ({ ...d, estimated_eta_minutes: deliveryEta(restaurant, user.profile.address, user.profile.city, d.prep_minutes) }));
+  const maxPrice = filters.max_price === undefined ? undefined : Number(filters.max_price);
+  const maxSpice = filters.max_spice === undefined ? undefined : Number(filters.max_spice);
+  const items = dishes.filter((d) => d.restaurant_id === restaurantId && allowedDish(d, user) && (maxPrice === undefined || d.price <= maxPrice) && (maxSpice === undefined || d.spice_level <= maxSpice)).map((d) => ({ ...d, estimated_eta_minutes: deliveryEta(restaurant, user.profile.address, user.profile.city, d.prep_minutes) }));
   return { restaurant: publicRestaurant(restaurant), estimated_eta_minutes: items.length ? Math.min(...items.map((x) => x.estimated_eta_minutes)) : null, items };
 }
 function getCart(userId) { return readState().carts[userId] || { user_id: userId, items: [], updated_at: new Date().toISOString() }; }
