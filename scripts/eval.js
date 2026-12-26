@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cases = JSON.parse(fs.readFileSync(path.join(root, 'data/intents.json'), 'utf8')).slice(0, 40);
 const port = 3217;
-const child = spawn(process.execPath, ['src/server.js'], { cwd: root, env: { ...process.env, PORT: String(port), TWIGGY_NOW_ISO: '2026-12-26T18:00:00+05:30', TWIGGY_STATE_PATH: path.join(root, '.data', `eval-${process.pid}.json`) }, stdio: 'ignore' });
+const child = spawn(process.execPath, ['src/server.js'], { cwd: root, env: { ...process.env, PORT: String(port), TWIGGY_NOW_ISO: '2026-12-26T18:00:00+05:30', TWIGGY_STATE_PATH: path.join(root, '.data', `eval-${process.pid}.json`), LLM_BASE_URL: '', LLM_API_KEY: '', LLM_MODEL: '' }, stdio: 'ignore' });
 const base = `http://127.0.0.1:${port}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function request(route, method, body, token) {

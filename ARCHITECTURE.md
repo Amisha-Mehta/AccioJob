@@ -7,8 +7,9 @@
 - `src/commerce.js` owns restaurant search, ETA, menu filtering, cart mutation, confirmation, and order lifecycle rules. REST, MCP, and Genie use these same operations.
 - `src/mcp.js` exposes the eight MCP tools with JSON Schema input and output definitions over Streamable HTTP.
 - `src/store.js` loads the immutable catalogue and persists user state to an atomic JSON file. `TWIGGY_STATE_PATH` controls the file path; deployment mounts persistent storage.
-- `public/` contains the responsive chat, profile, and cart interface. `/api/chat` runs the deterministic local intent parser and reports the commerce tools it called.
-- `scripts/eval.js` runs the 40 public intents; `scripts/mcp-smoke.js` exercises the MCP initialize/list/call/auth flow; `scripts/chat-flow-smoke.js` checks conversational follow-ups.
+- `public/` contains the responsive chat, profile, and cart interface. Cuisine chips are derived from restaurants in the selected city. `/api/chat` presents open restaurants in rating order, opens their filtered menus, and reports the commerce tools it called.
+- `src/agent.js` optionally uses an OpenAI-compatible tool-calling model. Tool execution and order confirmation remain in server code; provider errors fall back to the local conversation flow.
+- `scripts/eval.js` runs the 40 public intents offline; `scripts/mcp-smoke.js` exercises MCP initialize/list/call/auth; `scripts/chat-flow-smoke.js` checks cuisine, restaurant, menu, cart-switch, and follow-up flows; `scripts/agent-smoke.js` checks model tool calls and provider failure behavior with a mock API.
 
 ## Trust and safety boundaries
 

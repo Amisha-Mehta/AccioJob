@@ -26,6 +26,8 @@ try {
   if (!menu.menu?.items?.length || !menu.tool_calls.some((x) => x.name === 'get_menu')) throw new Error('Menu question did not show a safe menu');
   const add = await chat(`add ${menu.menu.items[0].name}`);
   if (!add.needs_confirmation || add.cart.items.length !== 2) throw new Error('Adding a menu item did not update and preview the cart');
+  const remove = await chat('remove kadaipaneer');
+  if (!/Removed Kadai Paneer/i.test(remove.message) || remove.cart || (await request('/api/cart', 'GET', undefined, token)).items.length !== 1) throw new Error('Removing a partial cart item name did not remove the right dish');
   const decline = await chat('no');
   if (!/will not place/i.test(decline.message) || !decline.message.includes('still here')) throw new Error('No did not decline the order while preserving the cart');
   const newRequest = await chat('a dessert under ₹250');
@@ -36,7 +38,22 @@ try {
   if (!/keep it|start over/i.test(noodles.message)) throw new Error('New noodle request did not ask how to handle the existing cart');
   const noodlesStarted = await chat('start overe');
   if (!noodlesStarted.needs_confirmation || !noodlesStarted.cart?.items.some((x) => /noodle/i.test(x.dish.name))) throw new Error('The exact Noodles then start overe flow did not resume with a noodle item');
-  console.log(JSON.stringify({ menuQuestion: 'shows menu', menuSelection: 'adds and previews', noToOrder: 'declines and preserves cart', typoTolerantStartOver: 'clears old cart and resumes pending request', noodlesThenStartOver: 'places noodles in the new preview' }, null, 2));
+  const secondUser = await request('/api/eval/token', 'POST', { diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500 });
+  const cuisine = await request('/api/chat', 'POST', { message: 'Chinese' }, secondUser.token);
+  if (!cuisine.restaurants?.length || cuisine.needs_confirmation || cuisine.restaurants[0].rating < cuisine.restaurants.at(-1).rating) throw new Error('Cuisine choice did not show restaurants sorted by dataset rating');
+  const browseMenu = await request('/api/chat', 'POST', { message: 'menu' }, secondUser.token);
+  if (!browseMenu.restaurants?.length) throw new Error('A bare menu request did not show restaurant choices');
+  const chosenMenu = await request('/api/chat', 'POST', { message: `show menu at ${cuisine.restaurants[0].name}` }, secondUser.token);
+  if (!chosenMenu.menu?.items?.length || chosenMenu.menu.restaurant.id !== cuisine.restaurants[0].id) throw new Error('Choosing a restaurant did not open its menu');
+  const thirdUser = await request('/api/eval/token', 'POST', { diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500 });
+  await request('/api/cart/items', 'POST', { dish_id: 'D0001', quantity: 1 }, thirdUser.token);
+  const thirdCuisine = await request('/api/chat', 'POST', { message: 'Chinese' }, thirdUser.token);
+  const thirdMenu = await request('/api/chat', 'POST', { message: `show menu at ${thirdCuisine.restaurants[0].name}` }, thirdUser.token);
+  const switchRestaurant = await request('/api/chat', 'POST', { message: `add ${thirdMenu.menu.items[0].name}` }, thirdUser.token);
+  if (!/keep the current cart|start over/i.test(switchRestaurant.message)) throw new Error('Adding from a different restaurant did not ask before switching carts');
+  const switched = await request('/api/chat', 'POST', { message: 'no' }, thirdUser.token);
+  if (!switched.needs_confirmation || switched.cart?.items.length !== 1 || switched.cart.items[0].dish.restaurant_id !== thirdMenu.menu.restaurant.id) throw new Error('Starting over did not add the item from the selected restaurant');
+  console.log(JSON.stringify({ menuQuestion: 'shows restaurant choices', restaurantSelection: 'opens selected dataset menu', crossRestaurantAdd: 'asks before switching and resumes after start over', menuSelection: 'adds and previews', partialNameRemoval: 'removes the requested cart dish', noToOrder: 'declines and preserves cart', typoTolerantStartOver: 'clears old cart and resumes pending request', noodlesThenStartOver: 'places noodles in the new preview' }, null, 2));
 } finally {
   child.kill();
   if (fs.existsSync(stateFile)) fs.rmSync(stateFile, { force: true });

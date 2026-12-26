@@ -16,6 +16,12 @@ const provider = http.createServer((req, res) => {
   req.on('end', () => {
     const body = JSON.parse(raw || '{}');
     toolsCanPlaceOrder ||= (body.tools || []).some((tool) => tool.function?.name === 'place_order');
+    const latestUserText = [...(body.messages || [])].reverse().find((message) => message.role === 'user')?.content || '';
+    if (latestUserText === 'Could you clarify my dinner options?') {
+      res.writeHead(503, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'mock provider unavailable' } }));
+      return;
+    }
     providerCalls++;
     const tool = providerCalls === 1
       ? { id: 'call_add', function: { name: 'add_to_cart', arguments: JSON.stringify({ dish_id: 'D0001', quantity: 1, max_total: 500 }) } }
@@ -47,7 +53,10 @@ try {
   if (toolsCanPlaceOrder) throw new Error('Agent was exposed to the order placement tool');
   const placed = await request('/api/chat', 'POST', { message: 'yes' }, token);
   if (!/Order placed/.test(placed.message) || !placed.tool_calls.some((x) => x.name === 'place_order')) throw new Error('Separate user confirmation did not place the order');
-  console.log(JSON.stringify({ agentToolCalls: providerCalls, orderToolHiddenFromAgent: true, userConfirmationRequired: true }, null, 2));
+  const fallbackUser = await request('/api/eval/token', 'POST', { diet: 'veg', city: 'Bengaluru', budget: 500 });
+  const fallback = await request('/api/chat', 'POST', { message: 'Could you clarify my dinner options?' }, fallbackUser.token);
+  if (/Agent API returned HTTP/.test(fallback.message)) throw new Error('Provider 503 escaped to the user instead of falling back to local clarification');
+  console.log(JSON.stringify({ agentToolCalls: providerCalls, orderToolHiddenFromAgent: true, userConfirmationRequired: true, provider503: 'local fallback shown' }, null, 2));
 } finally {
   child.kill();
   await new Promise((resolve) => provider.close(resolve));

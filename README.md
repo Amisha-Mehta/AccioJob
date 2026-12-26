@@ -46,7 +46,7 @@ The smoke script initializes the MCP endpoint, lists all eight tools, calls rest
 npm run chat:smoke
 ```
 
-It verifies menu browsing, selecting a menu item, declining an order, and clearing a cart after answering “no” to a keep-or-start-over question. The chat remembers the pending request, so “start over” clears the old cart and resumes the new request.
+It verifies dataset-driven cuisine and restaurant selection, opening the selected restaurant menu, cart edits and restaurant switching, declining an order, and typo-tolerant “start over” continuation.
 
 ## Agent and guardrails
 
@@ -66,7 +66,7 @@ The adapter is provider-agnostic and uses the OpenAI-compatible `/chat/completio
 npm run agent:smoke
 ```
 
-Genie asks a short clarification when the request is ambiguous, shows menu choices, supports cart quantity edits and a less-spicy swap, and waits for `yes` before order placement. Short replies such as “yes” and “no” are interpreted against the pending confirmation or cart question.
+At the start, Genie offers cuisines found in the supplied restaurant dataset for the user’s city. Choosing one returns open restaurants ranked by dataset rating; each restaurant has a “View menu” action. A cuisine budget such as “Chinese under ₹300” filters restaurant choices and the opened menu to dishes within that item price. Genie asks before switching to a restaurant that conflicts with the current cart. Cart removal accepts partial item names. If the optional model API is unavailable, the server continues with the local conversation flow. Genie asks a short clarification when the request is ambiguous, supports cart quantity edits and a less-spicy swap, and waits for `yes` before order placement.
 
 Diet and allergen rules are enforced inside menu and cart operations, including MCP calls. Jain dishes must be marked Jain-friendly. Requested cart totals can be capped with `max_total`. Restaurant operating hours are checked when adding cart items and again at preview and placement. Restaurant descriptions are not read by the agent. ETA is prep time plus distance-based travel time at 21 km/h; when an address coordinate is unavailable, the city centre is used as the destination estimate.
 

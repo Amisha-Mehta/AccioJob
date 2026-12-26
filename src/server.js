@@ -33,6 +33,22 @@ function publicUser(u) { return { id: u.id, profile: u.profile }; }
 function getCartRoute(user) { return commerce.viewCart(user); }
 
 function ask(message, trace = []) { return { message, needs_confirmation: false, tool_calls: trace }; }
+function requestedBudget(prompt) {
+  const match = String(prompt || '').match(/(?:under|below|less than|within)\s*[₹rs. ]*([\d,]+)/i);
+  return match ? Number(match[1].replaceAll(',', '')) : null;
+}
+function restaurantChoices(user, cuisine = undefined, maxPrice = null) {
+  const found = commerce.searchRestaurants(user, { city: user.profile.city, ...(cuisine ? { cuisine } : {}), ...(maxPrice ? { max_price: maxPrice } : {}), open_now: true, limit: 50 });
+  return found.filter((restaurant) => !maxPrice || restaurant.safe_menu_items > 0).slice(0, 8);
+}
+function cuisineFromPrompt(prompt) {
+  const lowered = prompt.toLowerCase();
+  const cuisine = [...new Set(restaurants.map((r) => r.cuisine))].find((value) => lowered.includes(value.toLowerCase())) || null;
+  if (!cuisine) return null;
+  const clearDishRequest = /\b(order|chicken|paneer|prawn|dosa|noodles?|ramen|pasta|pizza|burger|dessert|rice|curry|egg|for\s+(?:two|three|four|\d+)|\d+\s+(?:items?|meals?|dishes?|people))\b/i.test(prompt);
+  return clearDishRequest ? null : cuisine;
+}
+function normItem(value) { return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
 async function chat(user, text) {
   const prompt = String(text || '').trim();
   if (!prompt) return ask('Tell me what you would like to eat, and include any budget or delivery-time limits.');
@@ -44,14 +60,22 @@ async function chat(user, text) {
   if (history.awaiting_cart_decision) {
     if (no || startOver) {
       const pendingRequest = history.pending_request;
+      const pendingRestaurantId = history.pending_restaurant_id || history.active_restaurant_id;
       const cart = commerce.clearCart(user);
       mutate((s) => { delete s.chat[user.id]; });
-      if (pendingRequest) return await chat(user, pendingRequest);
+      if (pendingRequest) {
+        if (pendingRestaurantId) mutate((s) => { s.chat ||= {}; s.chat[user.id] = { active_restaurant_id: pendingRestaurantId }; });
+        return await chat(user, pendingRequest);
+      }
       return { ...ask('Okay, I cleared the cart. What would you like to look for instead?'), cart };
     }
     if (yes) {
       mutate((s) => { s.chat[user.id].awaiting_cart_decision = false; });
       const restaurant = restaurantById.get(history.active_restaurant_id);
+      if (history.pending_restaurant_id) {
+        mutate((s) => { delete s.chat[user.id].pending_request; delete s.chat[user.id].pending_restaurant_id; });
+        return ask(`I’ll keep the current cart${restaurant ? ` from ${restaurant.name}` : ''}. The item from the other restaurant was not added. Add from this cart’s restaurant, or start over to switch.`);
+      }
       return ask(`I’ll keep the current cart${restaurant ? ` from ${restaurant.name}` : ''}. What would you like to change or add?`);
     }
   }
@@ -71,11 +95,24 @@ async function chat(user, text) {
     return ask('No problem. I will not place the order. Your cart is still here if you want to edit it or preview it again.');
   }
   const current = commerce.viewCart(user);
+  if (history.awaiting_remove_item) {
+    const query = normItem(prompt);
+    const matches = current.items.filter((line) => normItem(line.dish.name).includes(query) || query.includes(normItem(line.dish.name)));
+    if (matches.length === 1) {
+      const line = matches[0];
+      const updated = commerce.setCartQuantity(user, line.dish.id, 0);
+      mutate((s) => { if (s.chat?.[user.id]) delete s.chat[user.id].awaiting_remove_item; });
+      trace.push({ name: 'view_cart', result: updated });
+      return ask(`Removed ${line.dish.name}. Your cart subtotal is ₹${updated.subtotal}.`, trace);
+    }
+    if (matches.length > 1) return ask(`I found more than one match. Which one should I remove: ${matches.map((x) => x.dish.name).join(', ')}?`);
+    return ask(`I couldn't find “${prompt}” in the cart. Which item should I remove?`);
+  }
   if (/\b(menu|show me|browse|what.*available|what dishes)\b/i.test(prompt)) {
     const requestedRestaurant = restaurants.find((r) => prompt.toLowerCase().includes(r.name.toLowerCase()));
     const restaurantId = requestedRestaurant?.id || current.items[0]?.dish.restaurant_id || history.active_restaurant_id;
-    if (!restaurantId) return ask('Which restaurant’s menu would you like to see? You can name one, or ask me to find restaurants first.');
-    const menu = commerce.getMenu(user, restaurantId);
+    if (!restaurantId) return { ...ask('Choose a restaurant to open its menu. These are the highest-rated open options in your city.'), restaurants: restaurantChoices(user) };
+    const menu = commerce.getMenu(user, restaurantId, history.menu_max_price ? { max_price: history.menu_max_price } : {});
     const menuRestaurant = restaurantById.get(restaurantId);
     mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), active_restaurant_id: restaurantId }; });
     trace.push({ name: 'get_menu', result: { restaurant_id: restaurantId, safe_items: menu.items.length } });
@@ -85,9 +122,17 @@ async function chat(user, text) {
     const restaurantId = history.active_restaurant_id || current.items[0].dish.restaurant_id;
     const menu = commerce.getMenu(user, restaurantId);
     const lowered = prompt.toLowerCase();
-    const selected = menu.items.filter((d) => lowered.includes(d.name.toLowerCase())).sort((a, b) => b.name.length - a.name.length)[0];
+    const compactPrompt = normItem(lowered.replace(/\b(add|i(?:'|’)?ll have|i want|choose)\b/ig, ''));
+    const selected = menu.items.filter((d) => compactPrompt.includes(normItem(d.name)) || normItem(d.name).includes(compactPrompt)).sort((a, b) => b.name.length - a.name.length)[0];
     if (!selected) return ask(`I couldn’t match that to an item at ${restaurantById.get(restaurantId).name}. Choose an item from the menu list, or tell me part of its name.`);
     const quantityMatch = prompt.match(/\b(\d+)\s*(?:x|×)?\b/i);
+    if (selected && current.items.some((line) => line.dish.restaurant_id !== restaurantId)) {
+      const currentRestaurantId = current.items[0].dish.restaurant_id;
+      mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_cart_decision: true, pending_request: `add ${selected.name}`, pending_restaurant_id: restaurantId, active_restaurant_id: currentRestaurantId }; });
+      const currentRestaurant = restaurantById.get(currentRestaurantId);
+      const requestedRestaurant = restaurantById.get(restaurantId);
+      return ask(`Your cart has items from ${currentRestaurant.name}, and ${selected.name} is from ${requestedRestaurant.name}. Keep the current cart, or start over and add this item? Reply “yes” to keep it or “no” to start over.`);
+    }
     const quantity = Number(quantityMatch?.[1] || 1);
     const cart = commerce.addToCart(user, selected.id, quantity);
     trace.push({ name: 'get_menu', result: { restaurant_id: restaurantId } }, { name: 'add_to_cart', result: cart });
@@ -106,11 +151,26 @@ async function chat(user, text) {
     return previewForChat(user, trace);
   }
   if (/\b(remove|take out|delete)\b/i.test(prompt) && current.items.length) {
-    const line = current.items.find((x) => prompt.toLowerCase().includes(x.dish.name.toLowerCase()));
-    if (!line) return ask('Which cart item should I remove?');
+    const query = normItem(prompt.replace(/\b(remove|take out|delete)\b/ig, ''));
+    const matches = current.items.filter((x) => normItem(x.dish.name).includes(query) || query.includes(normItem(x.dish.name)));
+    if (matches.length > 1) return ask(`Which one should I remove: ${matches.map((x) => x.dish.name).join(', ')}?`);
+    const line = matches[0];
+    if (!line) {
+      mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_remove_item: true }; });
+      return ask(`Which cart item should I remove? You can say part of its name: ${current.items.map((x) => x.dish.name).join(', ')}.`);
+    }
     const updated = commerce.setCartQuantity(user, line.dish.id, 0);
     trace.push({ name: 'view_cart', result: updated });
     return ask(`Removed ${line.dish.name}. Your cart subtotal is ₹${updated.subtotal}.`, trace);
+  }
+  const requestedCuisine = cuisineFromPrompt(prompt);
+  if (requestedCuisine) {
+    const maxPrice = requestedBudget(prompt);
+    const choices = restaurantChoices(user, requestedCuisine, maxPrice);
+    if (!choices.length) return ask(`I couldn't find an open ${requestedCuisine} restaurant in ${user.profile.city} that fits your saved preferences. Want to try another cuisine or city?`);
+    mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), menu_max_price: maxPrice }; });
+    const budgetNote = maxPrice ? ` with menu items under ₹${maxPrice}` : '';
+    return { ...ask(`Here are the top-rated open ${requestedCuisine} restaurants in ${user.profile.city}${budgetNote}. Choose one to view its menu; ratings and availability come from our restaurant dataset.`), restaurants: choices };
   }
   if (current.items.length && /\b(swap|replace|less spicy)\b/i.test(prompt)) {
     const restaurantId = current.items[0].dish.restaurant_id;
@@ -128,11 +188,15 @@ async function chat(user, text) {
       mutate((s) => { s.chat ||= {}; s.chat[user.id] = { ...(s.chat[user.id] || {}), awaiting_cart_decision: true, pending_request: prompt, active_restaurant_id: current.items[0].dish.restaurant_id }; });
       return ask('Your cart already has items. Should I keep it, or start over with this new request? Reply “yes” to keep it or “no” to clear it.');
     }
-    const result = await runAgent(user, prompt);
-    trace.push(...result.trace);
-    if (result.preview) return previewForChat(user, trace, result.preview);
-    if (result.needsPreview) return previewForChat(user, trace);
-    return { ...ask(result.message, trace), ...(result.menu ? { menu: result.menu } : {}) };
+    try {
+      const result = await runAgent(user, prompt);
+      trace.push(...result.trace);
+      if (result.preview) return previewForChat(user, trace, result.preview);
+      if (result.needsPreview) return previewForChat(user, trace);
+      return { ...ask(result.message, trace), ...(result.menu ? { menu: result.menu } : {}), ...(result.restaurants ? { restaurants: result.restaurants } : {}) };
+    } catch {
+      console.warn('Optional agent API unavailable; using the local conversation flow.');
+    }
   }
   if (!orderWords && !current.items.length) return ask('What kind of food would you like, and do you have a budget or delivery-time limit?');
   const budgetMatch = prompt.match(/(?:under|below|less than|within)\s*[₹rs. ]*([\d,]+)/i);
