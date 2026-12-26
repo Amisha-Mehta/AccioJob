@@ -25,7 +25,7 @@
           <button id="voiceInput" type="button" aria-label="Speak your order" title="Speak your order">&#127908;</button>
           <button class="search-submit" type="submit" aria-label="Ask Genie">Find food <span aria-hidden="true">&#8594;</span></button>
         </form>
-        <div class="hero-note"><span>Good taste, with your</span><span class="note-pill">diet</span><span class="note-pill">allergens</span><span class="note-pill">budget</span><span>in mind.</span></div>
+        <div class="hero-note"><span>Good taste, with your</span><span class="note-pill">diet</span><span class="note-pill">allergens</span><span class="note-pill">spending limit</span><span>in mind.</span></div>
       </div>
       <div class="hero-art" aria-hidden="true"><div class="art-sun"></div><div class="art-plate"><div class="art-food art-food-one"></div><div class="art-food art-food-two"></div><div class="art-food art-food-three"></div><div class="art-leaf"></div></div><div class="art-caption">A little craving<br>goes a long way.</div><div class="art-stamp">GOOD<br>TO GO</div></div>
     </section>
@@ -61,7 +61,16 @@
       <aside class="order-column">
         <section class="chat-card" aria-label="Chat with Genie">
           <div class="chat-head"><div class="genie-avatar">g</div><div><b>Ask Genie</b><span>Your personal food assistant</span></div><button id="voiceReplies" class="voice-replies" type="button" aria-pressed="false">&#128264; Read replies off</button></div>
-          <div id="messages" class="messages" aria-live="polite"><div class="bubble genie"><div class="bubble-copy">Hey! What kind of food are you in the mood for? Pick a cuisine above or tell me a dish, budget, or delivery time.</div></div></div>
+          <div id="messages" class="messages" aria-live="polite"><div class="bubble genie"><div class="bubble-copy">Hey! What are you craving? Tell me a cuisine, dish, budget, or delivery time. Your budget is a maximum; spending less is always fine.</div></div></div>
+          <div class="chat-prompts" aria-label="Try asking Genie">
+            <button type="button" data-prompt="Show open restaurants">Browse restaurants</button>
+            <button type="button" data-prompt="Find vegetarian food under ₹300">Veg under ₹300</button>
+            <button type="button" data-prompt="Show dessert options">Dessert</button>
+          </div>
+          <form id="chatComposer" class="chat-composer">
+            <input id="chatMessage" autocomplete="off" placeholder="Tell Genie what sounds good…" aria-label="Message Genie">
+            <button type="submit" aria-label="Send message">&#8594;</button>
+          </form>
           <div class="chat-foot"><span>Diet, allergens and budget are checked as we go.</span><span id="suggestionHeading"></span></div>
           <div id="suggestions" class="suggestions" aria-label="Suggestions for this time of day"></div>
         </section>
@@ -71,7 +80,7 @@
           <div class="cart-total"><span>Subtotal</span><b id="subtotal">Rs 0</b></div>
           <div id="budgetStatus" class="budget-status" role="status">Your saved budget is Rs 500.</div>
           <div class="budget-meter" aria-hidden="true"><span id="budgetMeter"></span></div>
-          <div class="cart-foot">Delivery time and full total appear in your preview before you place an order.</div>
+          <div class="cart-foot">Your budget is a maximum, so your order can cost less. Delivery time and full total appear in the preview.</div>
         </section>
 
         <details class="group-card">
@@ -93,7 +102,7 @@
       <label>Diet<select id="diet"><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian</option></select></label>
       <label>City<select id="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></label>
       <label>Delivery address<input id="address" autocomplete="street-address" placeholder="House, street, area or landmark" required minlength="8" maxlength="240"></label>
-      <label>Default budget<input id="budget" type="number" inputmode="numeric" min="0" step="50" value="500"></label>
+      <label>Maximum budget per order<input id="budget" type="number" inputmode="numeric" min="0" step="50" value="500"></label>
       <label>Allergens<input id="allergens" placeholder="peanut, dairy"></label>
       <button id="saveProfile" class="save" type="button">Save food notes</button>
     </div>

@@ -232,8 +232,10 @@ function drawCart(cart) {
   $('subtotal').textContent = `₹${cart.subtotal}`;
   const left = Math.max(0, savedBudget - cart.subtotal);
   $('budgetStatus').textContent = cart.subtotal > savedBudget
-    ? `₹${cart.subtotal - savedBudget} over your ₹${savedBudget} budget. Genie will ask before continuing.`
-    : `₹${left} left in your ₹${savedBudget} budget.`;
+    ? `₹${cart.subtotal - savedBudget} above your ₹${savedBudget} maximum. Genie will ask before continuing.`
+    : cart.subtotal
+      ? `₹${left} left under your ₹${savedBudget} maximum.`
+      : `₹${savedBudget} maximum per order. Spending less is fine.`;
   $('budgetMeter').style.width = `${savedBudget > 0 ? Math.min(100, (cart.subtotal / savedBudget) * 100) : (cart.subtotal ? 100 : 0)}%`;
   $('budgetMeter').classList.toggle('over-budget', cart.subtotal > savedBudget);
   const host = $('cartItems');
@@ -440,8 +442,7 @@ async function sendMessage(text) {
     bubble('Okay, I will not place the group order. The group cart is still available to edit.');
     return;
   }
-  const submit = $('composer').querySelector('button[type="submit"]');
-  submit.disabled = true;
+  document.querySelectorAll('.search-bar button[type="submit"], .chat-composer button[type="submit"]').forEach((button) => { button.disabled = true; });
   const pending = bubble('Genie is checking your preferences and the restaurant dataset…');
   try {
     const response = await fetch('/api/chat/stream', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ message: text }) });
@@ -490,13 +491,22 @@ async function sendMessage(text) {
     }
     drawCart(result.cart || await api('/api/cart'));
   } catch (error) { pending.querySelector('.bubble-copy').textContent = error.message; }
-  finally { submit.disabled = false; $('message').focus(); }
+  finally { document.querySelectorAll('.search-bar button[type="submit"], .chat-composer button[type="submit"]').forEach((button) => { button.disabled = false; }); $('chatMessage').focus(); }
 }
 
 $('composer').addEventListener('submit', (event) => {
   event.preventDefault();
   if ($('message').value.trim()) sendMessage($('message').value.trim());
 });
+$('chatComposer').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const message = $('chatMessage').value.trim();
+  if (message) {
+    $('chatMessage').value = '';
+    sendMessage(message);
+  }
+});
+document.querySelectorAll('.chat-prompts button').forEach((button) => button.addEventListener('click', () => sendMessage(button.dataset.prompt)));
 
 $('showRestaurants').addEventListener('click', () => renderRestaurants(featuredRestaurants, 'Good things nearby', 'Open restaurants and delivery estimates from your menu dataset.'));
 document.querySelectorAll('.filter-button').forEach((button) => button.addEventListener('click', () => filterRestaurants(button.dataset.filter).catch((error) => bubble(error.message))));
