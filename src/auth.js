@@ -10,8 +10,13 @@ export function validateProfile(profile) {
   if (!Number.isFinite(budget) || budget < 0) throw new Error('budget must be a non-negative number');
   const address = profile.address || null;
   if (address !== null && (typeof address !== 'object' || Array.isArray(address))) throw new Error('address must be an object or null');
+  if (address?.label !== undefined && (typeof address.label !== 'string' || address.label.trim().length > 240)) throw new Error('address label must be a string of 240 characters or fewer');
   if (address && ((address.lat !== undefined && (!Number.isFinite(address.lat) || address.lat < -90 || address.lat > 90)) || (address.lng !== undefined && (!Number.isFinite(address.lng) || address.lng < -180 || address.lng > 180)))) throw new Error('address coordinates must be valid latitude and longitude numbers');
-  return { diet: profile.diet, allergens: [...new Set((profile.allergens || []).map((allergen) => allergen.trim().toLowerCase()))], city: profile.city.trim(), budget, address };
+  const name = typeof profile.name === 'string' ? profile.name.trim() : '';
+  if (name.length > 80) throw new Error('name must be 80 characters or fewer');
+  const phone = typeof profile.phone === 'string' ? profile.phone.replace(/[\s().-]/g, '') : '';
+  if (phone && !/^\+?[1-9]\d{7,14}$/.test(phone)) throw new Error('phone must be a valid international phone number');
+  return { name, phone, diet: profile.diet, allergens: [...new Set((profile.allergens || []).map((allergen) => allergen.trim().toLowerCase()))], city: profile.city.trim(), budget, address: address ? { ...address, ...(typeof address.label === 'string' ? { label: address.label.trim() } : {}) } : null };
 }
 function createUser(profile, email = null, password = null) {
   const id = `U-${randomBytes(12).toString('hex')}`;
@@ -25,8 +30,12 @@ export function evalToken(profile) { return { token: createUser(profile).token }
 export function signup({ email, password, profile }) {
   if (!email || !/^\S+@\S+\.\S+$/.test(email)) throw new Error('A valid email is required');
   if (typeof password !== 'string' || password.length < 10) throw new Error('Password must be at least 10 characters');
+  const validProfile = validateProfile(profile);
+  if (!validProfile.name || validProfile.name.length < 2) throw new Error('Full name is required');
+  if (!validProfile.phone) throw new Error('Phone number is required');
+  if (!validProfile.address?.label || validProfile.address.label.length < 8) throw new Error('A complete delivery address is required');
   if (Object.values(readState().users).some((u) => u.email?.toLowerCase() === email.toLowerCase())) throw new Error('Email already registered');
-  const result = createUser(profile, email.toLowerCase(), password);
+  const result = createUser(validProfile, email.toLowerCase(), password);
   return { token: result.token, profile: result.user.profile };
 }
 export function login({ email, password }) {

@@ -14,7 +14,7 @@ Open `http://localhost:3000`. Create an account, set your diet and allergens, th
 
 ## API and authentication
 
-Sign up at `POST /api/auth/signup` with `{ "email", "password", "profile": { "diet", "allergens", "city", "budget", "address" } }`. Passwords are stored as scrypt hashes. Use the returned random bearer token in the `Authorization` header. `POST /api/auth/login` returns a new token.
+Sign up at `POST /api/auth/signup` with `{ "email", "password", "profile": { "name", "phone", "address": { "label" }, "diet", "allergens", "city", "budget" } }`. New accounts require a name, valid phone number, and delivery address. Passwords are stored as scrypt hashes. Use the returned random bearer token in the `Authorization` header. `POST /api/auth/login` returns a new token. Registered accounts must also have those delivery details before a normal or group order can be placed.
 
 For local evaluation, the automated-evaluation contract can create a fresh passwordless user:
 
@@ -66,7 +66,7 @@ The adapter is provider-agnostic and uses the OpenAI-compatible `/chat/completio
 npm run agent:smoke
 ```
 
-The profile panel lets a user set a delivery address label, diet, city, allergens, and default budget. Genie treats the saved budget as a consent threshold: it pauses before an add or edit would exceed it, then continues only after the user says yes. MCP `preview_order` exposes `requires_budget_confirmation`; MCP and REST placement reject an over-budget order unless the caller passes `confirm_budget: true`. The normal order preview and final yes are still required, and orders above ₹2,000 keep the separate second-confirmation rule.
+The profile panel lets a user set their name, phone, delivery address label, diet, city, allergens, and default budget. Genie treats the saved budget as a consent threshold: it pauses before an add or edit would exceed it, then continues only after the user says yes. MCP `preview_order` exposes `requires_budget_confirmation`; MCP and REST placement reject an over-budget order unless the caller passes `confirm_budget: true`. The normal order preview and final yes are still required, and orders above ₹2,000 keep the separate second-confirmation rule.
 
 Chat uses `POST /api/chat/stream` (Server-Sent Events) to stream status, tool activity, reply text, and the final cart/menu/restaurant result. The plain JSON `POST /api/chat` route remains available to API clients. After an order is confirmed in chat, the browser subscribes to `/api/orders/:id/stream` and updates its status as the simulator advances. “My usual” restores the user's latest safe order from the dataset, rechecks current availability and preferences, and previews it before asking for confirmation.
 

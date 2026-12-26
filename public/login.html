@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f5f2eb">
+  <title>Welcome to Twiggy Genie</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="auth-page">
+  <header class="topbar auth-topbar"><a class="brand" href="/"><span class="brand-mark">t</span><span>twiggy<span class="brand-accent">genie</span></span></a><span class="auth-header-note">A better meal starts here.</span></header>
+  <main class="auth-layout">
+    <section class="auth-story">
+      <div class="eyebrow"><span class="live-dot"></span> A LITTLE MORE YOU, IN EVERY ORDER</div>
+      <h1>Good food,<br><em>good to go.</em></h1>
+      <p>Tell us where to bring it. We will remember what you like, look after what you avoid, and make ordering feel easy.</p>
+      <div class="auth-promises"><div><span>01</span><b>Food that fits</b><small>Your diet and allergens travel with every search.</small></div><div><span>02</span><b>Made for your place</b><small>Local restaurants, useful delivery estimates.</small></div><div><span>03</span><b>Your call, always</b><small>See your order and confirm it before it is placed.</small></div></div>
+      <div class="auth-plate" aria-hidden="true"><div class="auth-plate-inner"><i></i><i></i><i></i><b>g</b></div><span class="auth-plate-label">FIND YOUR GOOD</span></div>
+    </section>
+    <section class="auth-panel">
+      <div class="auth-panel-head"><div class="eyebrow dark-eyebrow" id="authEyebrow">LET US GET YOU SET UP</div><h2 id="authTitle">A few details,<br>then the good stuff.</h2><p id="authDescription">Your delivery details help us make every order yours.</p></div>
+      <form id="authForm" novalidate>
+        <div id="signupFields" class="signup-fields">
+          <div class="auth-two-fields"><label>Full name<input id="fullName" name="name" autocomplete="name" placeholder="Name for your delivery" required minlength="2" maxlength="80"></label><label>Mobile number<input id="phone" name="tel" type="tel" autocomplete="tel" placeholder="+91 98765 43210" required></label></div>
+          <label>Delivery address<input id="address" autocomplete="street-address" placeholder="House, street, area or landmark" required minlength="8" maxlength="240"></label>
+          <div class="auth-two-fields"><label>City<select id="city" autocomplete="address-level2"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></label><label>Food preference<select id="diet"><option value="veg">Vegetarian</option><option value="nonveg">Non-vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option></select></label></div>
+        </div>
+        <label>Email address<input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>
+        <label>Password<input id="password" name="password" type="password" autocomplete="new-password" placeholder="At least 10 characters" required minlength="10"></label>
+        <p class="auth-error" id="authError" role="alert"></p>
+        <button class="auth-submit" id="authSubmit" type="submit">Create my account <span>&#8594;</span></button>
+      </form>
+      <div class="auth-switch"><span id="authSwitchText">Already have an account?</span><button id="authSwitch" type="button">Log in</button></div>
+      <div class="auth-private"><span>&#10003;</span> Your contact details are stored with your private profile.</div>
+    </section>
+  </main>
+  <footer class="auth-footer"><span>TWIGGY GENIE</span><span>Good food, thoughtfully found.</span><a href="/">Back to the home page</a></footer>
+  <script src="/login.js" defer></script>
+</body>
+</html>

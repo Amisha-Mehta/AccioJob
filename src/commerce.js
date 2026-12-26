@@ -154,6 +154,7 @@ export function previewOrder(user) {
 }
 export function placeOrder(user, confirmationId, confirmHighValue = false, confirmBudget = false) {
   return mutate((s) => {
+    if (user.email && (!user.profile.name || !user.profile.phone || !user.profile.address?.label)) throw new Error('Add your name, phone number, and delivery address in your profile before placing this order');
     const confirmation = s.confirmations[confirmationId];
     if (!confirmation || confirmation.user_id !== user.id || confirmation.expires_at < now()) throw new Error('Confirmation is missing, expired, or belongs to another user; preview the cart again');
     const cart = s.carts[user.id] || { items: [] };

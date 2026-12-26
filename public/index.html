@@ -10,7 +10,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="Twiggy Genie home"><span class="brand-mark">t</span><span>twiggy<span class="brand-accent">genie</span></span></a>
-    <div class="topbar-right"><span class="location-label"><span class="pin">&#9679;</span> Delivering in <b id="account">Bengaluru</b></span><button class="profile-trigger" id="profileTrigger" type="button" aria-label="Open your preferences"><span class="profile-avatar">A</span><span>My profile</span></button></div>
+    <div class="topbar-right"><span class="location-label"><span class="pin">&#9679;</span> Delivering in <b id="account">Bengaluru</b></span><button class="profile-trigger" id="profileTrigger" type="button" aria-label="Open your preferences"><span class="profile-avatar" id="profileInitial">A</span><span id="profileLabel">My profile</span></button></div>
   </header>
 
   <main>
@@ -71,9 +71,11 @@
         <details id="preferences" class="preferences-card">
           <summary><span class="settings-mark">&#10038;</span><span><b>Your food notes</b><small>Diet, budget and delivery details</small></span><span class="chevron">&#8964;</span></summary>
           <div class="preference-fields">
+            <label>Full name<input id="profileName" autocomplete="name" placeholder="Name for your delivery" required minlength="2" maxlength="80"></label>
+            <label>Phone number<input id="profilePhone" type="tel" autocomplete="tel" placeholder="+91 98765 43210" required pattern="[+0-9 ()-]{8,24}"></label>
             <label>Diet<select id="diet"><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian</option></select></label>
             <label>City<select id="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></label>
-            <label>Delivery address<input id="address" autocomplete="street-address" placeholder="Area or landmark"></label>
+            <label>Delivery address<input id="address" autocomplete="street-address" placeholder="House, street, area or landmark" required minlength="8" maxlength="240"></label>
             <label>Default budget<input id="budget" type="number" inputmode="numeric" min="0" step="50" value="500"></label>
             <label>Allergens<input id="allergens" placeholder="peanut, dairy"></label>
             <button id="saveProfile" class="save" type="button">Save food notes</button>
@@ -91,7 +93,6 @@
 
   <footer><a class="brand footer-brand" href="/"><span class="brand-mark">t</span><span>twiggy<span class="brand-accent">genie</span></span></a><span>Good food, thoughtfully found.</span><span>MADE FOR YOUR NEXT CRAVING</span></footer>
 
-  <dialog id="login"><form method="dialog" id="loginForm"><div class="eyebrow dark-eyebrow">WELCOME TO TWIGGY GENIE</div><h2>Let us find your next favourite.</h2><label>Email<input id="email" type="email" placeholder="you@example.com" required></label><label>Password<input id="password" type="password" placeholder="At least 10 characters" required minlength="10"></label><label>City<select id="loginCity"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></label><button class="save" type="submit">Create my account</button><p id="loginError"></p><small>Already have an account? <button type="button" id="switchLogin">Log in</button></small></form></dialog>
   <script src="/app.js" defer></script>
 </body>
 </html>

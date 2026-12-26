@@ -1,5 +1,4 @@
 let token = localStorage.getItem('twiggy_token');
-let loginMode = 'signup';
 let voiceRepliesEnabled = false;
 let recognition = null;
 let activeGroupId = null;
@@ -7,7 +6,6 @@ let pendingGroupConfirmation = null;
 let savedBudget = 500;
 let featuredRestaurants = [];
 const $ = (id) => document.getElementById(id);
-const dialog = $('login');
 
 async function api(route, options = {}) {
   const response = await fetch(route, { ...options, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(options.headers || {}) } });
@@ -314,6 +312,8 @@ async function loadCuisineChoices() {
 
 async function refresh() {
   const user = await api('/api/me');
+  $('profileName').value = user.profile.name || '';
+  $('profilePhone').value = user.profile.phone || '';
   $('diet').value = user.profile.diet;
   $('city').value = user.profile.city;
   savedBudget = Number(user.profile.budget ?? 500);
@@ -321,8 +321,14 @@ async function refresh() {
   $('address').value = user.profile.address?.label || '';
   $('allergens').value = (user.profile.allergens || []).join(', ');
   $('account').textContent = user.profile.city;
+  $('profileLabel').textContent = user.profile.name || 'My profile';
+  $('profileInitial').textContent = (user.profile.name || 'A').trim().charAt(0).toUpperCase();
   drawCart(await api('/api/cart'));
   await loadCuisineChoices();
+  if (!user.profile.name || !user.profile.phone || !user.profile.address?.label) {
+    $('preferences').open = true;
+    bubble('Add your name, phone number and delivery address to your food notes before placing an order. You can browse while you fill them in.');
+  }
   await loadGroupFromInvite();
 }
 
@@ -383,36 +389,15 @@ async function loadGroupFromInvite() {
 }
 
 async function start() {
-  if (!token) { dialog.showModal(); return; }
+  if (!token) { location.replace('/login.html'); return; }
   try { await refresh(); }
-  catch { localStorage.removeItem('twiggy_token'); token = null; dialog.showModal(); }
+  catch { localStorage.removeItem('twiggy_token'); token = null; location.replace('/login.html'); }
 }
 
-$('loginForm').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  $('loginError').textContent = '';
-  try {
-    const payload = { email: $('email').value, password: $('password').value };
-    const result = loginMode === 'signup'
-      ? await api('/api/auth/signup', { method: 'POST', body: JSON.stringify({ ...payload, profile: { diet: 'veg', city: $('loginCity').value, allergens: [], budget: 500 } }) })
-      : await api('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) });
-    token = result.token;
-    localStorage.setItem('twiggy_token', token);
-    dialog.close();
-    await refresh();
-  } catch (error) { $('loginError').textContent = error.message; }
-});
-
-$('switchLogin').addEventListener('click', () => {
-  loginMode = loginMode === 'signup' ? 'login' : 'signup';
-  $('loginForm').querySelector('.save').textContent = loginMode === 'signup' ? 'Create my account' : 'Log in';
-  $('switchLogin').textContent = loginMode === 'signup' ? 'Log in' : 'Create an account';
-  $('loginForm').querySelector('h2').textContent = loginMode === 'signup' ? 'Let’s find your next favourite.' : 'Welcome back.';
-});
-
 $('saveProfile').addEventListener('click', async () => {
+  if (!$('profileName').reportValidity() || !$('profilePhone').reportValidity() || !$('address').reportValidity()) return;
   try {
-    await api('/api/me', { method: 'PATCH', body: JSON.stringify({ diet: $('diet').value, city: $('city').value, budget: Number($('budget').value), address: $('address').value.trim() ? { label: $('address').value.trim() } : null, allergens: $('allergens').value.split(',').map((value) => value.trim()).filter(Boolean) }) });
+    await api('/api/me', { method: 'PATCH', body: JSON.stringify({ name: $('profileName').value.trim(), phone: $('profilePhone').value.trim(), diet: $('diet').value, city: $('city').value, budget: Number($('budget').value), address: $('address').value.trim() ? { label: $('address').value.trim() } : null, allergens: $('allergens').value.split(',').map((value) => value.trim()).filter(Boolean) }) });
     await refresh();
     bubble('Preferences saved. I’ll use these for every recommendation.');
   } catch (error) { bubble(error.message); }

@@ -111,6 +111,7 @@ export function previewGroupOrder(user, groupId) {
 }
 export function placeGroupOrder(user, confirmationId, confirmHighValue = false) {
   return mutate((state) => {
+    if (user.email && (!user.profile.name || !user.profile.phone || !user.profile.address?.label)) throw new Error('Add your name, phone number, and delivery address in your profile before placing this group order');
     const confirmation = state.confirmations[confirmationId];
     if (!confirmation || confirmation.kind !== 'group' || confirmation.user_id !== user.id || confirmation.expires_at < Date.now()) throw new Error('Group confirmation is missing, expired, or belongs to another user; preview again');
     const group = groupOrThrow(state, confirmation.group_id);

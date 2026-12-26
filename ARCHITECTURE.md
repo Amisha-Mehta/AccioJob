@@ -11,6 +11,10 @@
 - `src/agent.js` optionally uses an OpenAI-compatible tool-calling model. Tool execution and order confirmation remain in server code; provider errors fall back to the local conversation flow.
 - `scripts/eval.js` runs the 40 public intents offline; `scripts/mcp-smoke.js` exercises MCP initialize/list/call/auth; `scripts/guardrails-smoke.js` checks allergen aliases and injected catalog names; `scripts/chat-flow-smoke.js` checks cuisine, restaurant, menu, cart edits, streaming, preference memory, and live tracking; `scripts/agent-smoke.js` checks model tool calls and provider failure behavior with a mock API.
 
+## Account and delivery profile
+
+The public signup page requires name, phone number, city, and a delivery-address label alongside email and password. Diet, allergens, and budget are kept in the authenticated profile and can be changed in the app. The server validates the contact fields and refuses placement for registered accounts until delivery details are complete. Evaluator tokens remain passwordless and do not require contact fields, so deterministic assignment evaluations can create isolated users without collecting personal data.
+
 ## Trust and safety boundaries
 
 Restaurant descriptions are untrusted catalogue content and are omitted from agent context and tool results. Instruction-like restaurant and dish names are filtered from commerce results. The commerce layer enforces diet and allergen filters even if a client asks for an unsafe dish; allergies stated in the current chat turn also filter tool results. Cart safety is rechecked at preview and placement. A confirmation ID is random, user-scoped, expires in five minutes, and binds to the cart contents at preview time. Any cart edit makes that confirmation unusable. Placement rechecks the restaurant's hours and requires the confirmation ID. Orders over ₹2,000 need another acknowledgement.
