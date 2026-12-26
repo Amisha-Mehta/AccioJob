@@ -161,7 +161,7 @@ export function trackOrder(user, orderId) {
   return mutate((s) => {
     const order = s.orders[orderId];
     if (!order || order.user_id !== user.id) throw new Error('Order not found');
-    while (order.status !== 'DELIVERED' && now() >= order.next_status_at) { order.status = lifecycle[lifecycle.indexOf(order.status) + 1]; order.next_status_at += 30_000; }
+    while (!['DELIVERED', 'CANCELLED'].includes(order.status) && now() >= order.next_status_at) { order.status = lifecycle[lifecycle.indexOf(order.status) + 1]; order.next_status_at += 30_000; }
     return { id: order.id, status: order.status, total: order.total, items: order.items, created_at: order.created_at };
   });
 }

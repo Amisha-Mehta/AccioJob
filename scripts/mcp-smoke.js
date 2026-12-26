@@ -23,6 +23,7 @@ try {
   const tools = (await listed.json()).result?.tools || [];
   const names = tools.map((x) => x.name);
   for (const name of ['search_restaurants','get_menu','add_to_cart','view_cart','preview_order','place_order','track_order','cancel_order']) if (!names.includes(name)) throw new Error(`Missing MCP tool ${name}`);
+  if (tools.some((tool) => !tool.outputSchema || tool.outputSchema.additionalProperties === true)) throw new Error('Every MCP tool must publish a typed, closed output schema');
   let requestId = 3;
   async function tool(name, args, bearer = token) {
     const result = await post('/mcp', { jsonrpc: '2.0', id: requestId++, method: 'tools/call', params: { name, arguments: args } }, bearer);
