@@ -19,6 +19,7 @@ const commerce = await import('./commerce.js');
 const { restaurants, dishes, restaurantById, readState, mutate } = await import('./store.js');
 const { handleMcp } = await import('./mcp.js');
 const { agentConfigured, runAgent } = await import('./agent.js');
+const { normalizeHinglishPrompt } = await import('./hinglish.js');
 const port = Number(process.env.PORT || 3000);
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml' };
 const send = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': process.env.CORS_ORIGIN || '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-session-id', 'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS' }); res.end(data === undefined ? '' : JSON.stringify(data)); };
@@ -64,7 +65,7 @@ function promptAllergens(prompt) {
   return [...new Set(rules.filter(([pattern]) => pattern.test(prompt)).map(([, allergen]) => allergen))];
 }
 async function chat(user, text) {
-  const prompt = String(text || '').trim();
+  const prompt = normalizeHinglishPrompt(text);
   const mentionedAllergens = promptAllergens(prompt);
   if (mentionedAllergens.length) user = { ...user, profile: { ...user.profile, allergens: [...new Set([...(user.profile.allergens || []), ...mentionedAllergens])] } };
   if (!prompt) return ask('Tell me what you would like to eat, and include any budget or delivery-time limits.');
